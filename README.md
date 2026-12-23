@@ -1,8 +1,6 @@
-## 📦 Parça 1/7 — Kapak + İçindekiler + Neden + Kurulum
-
-```bash
-cat > ~/zdl-lang/README.md << 'MDEOF'
 <div align="center">
+
+<img src="logo.jpg" alt="ZDL Logo" width="200"/>
 
 # ZDL — ZeroDay Language
 
