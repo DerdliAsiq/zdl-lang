@@ -1,21 +1,36 @@
+import os
+
 from . import ast_nodes as ast
-from .errors import ZdlRuntimeError, ReturnSignal, BreakSignal, ContinueSignal, ZdlThrowable
+from .errors import (
+    ZdlError, ZdlRuntimeError, ReturnSignal, BreakSignal, ContinueSignal, ZdlThrowable,
+)
 
 
 class Range:
     def __init__(self, start, stop, inclusive=False, step=1):
+        if step == 0:
+            raise ZdlRuntimeError("range() step must not be zero")
         self.start = start
         self.stop = stop
         self.inclusive = inclusive
         self.step = step
 
+    def _py_range(self):
+        if self.inclusive:
+            adjustment = -1 if self.step < 0 else 1
+            stop = self.stop + adjustment
+        else:
+            stop = self.stop
+        try:
+            return range(self.start, stop, self.step)
+        except (TypeError, ValueError) as e:
+            raise ZdlRuntimeError(f"Invalid range: {e}")
+
     def __iter__(self):
-        stop = self.stop + (1 if self.inclusive else 0)
-        return iter(range(self.start, stop, self.step))
+        return iter(self._py_range())
 
     def __len__(self):
-        stop = self.stop + (1 if self.inclusive else 0)
-        return len(range(self.start, stop, self.step))
+        return len(self._py_range())
 
     def __getitem__(self, idx):
         return list(self)[idx]
@@ -35,12 +50,17 @@ class Environment:
             raise ZdlRuntimeError(f"'{name}' is already defined")
         self.values[name] = [value, mutable]
 
-    def get(self, name, line=None, col=None):
+    def get(self, name, line=None, col=None, evaluator=None):
         if name in self.values:
             return self.values[name][0]
         if self.parent:
-            return self.parent.get(name, line, col)
-        raise ZdlRuntimeError(f"'{name}' is not defined", line, col)
+            return self.parent.get(name, line, col, evaluator)
+        hint = None
+        if evaluator is not None:
+            suggestion = evaluator._suggest(name, evaluator._all_visible_names(self))
+            if suggestion:
+                hint = f"did you mean '{suggestion}'?"
+        raise ZdlRuntimeError(f"'{name}' is not defined", line, col, hint=hint)
 
     def set(self, name, value, line=None, col=None):
         if name in self.values:
@@ -70,11 +90,15 @@ class Environment:
 
 
 class Function:
-    def __init__(self, name, params, body, closure):
+    def __init__(self, name, params, body, closure, defining_class=None,
+                 is_static=False, is_classmethod=False):
         self.name = name
         self.params = params
         self.body = body
         self.closure = closure
+        self.defining_class = defining_class
+        self.is_static = is_static
+        self.is_classmethod = is_classmethod
 
     def __repr__(self):
         return f"<fn {self.name or '<lambda>'}()>"
@@ -98,6 +122,16 @@ class BoundMethod:
     def __repr__(self):
         return f"<method {self.name}>"
 
+
+class BoundClassMethod:
+    def __init__(self, cls, fn):
+        self.cls = cls
+        self.fn = fn
+
+    def __repr__(self):
+        return f"<classmethod {self.fn.name}>"
+
+
 class ErrorClass:
     def __init__(self, name):
         self.name = name
@@ -107,18 +141,58 @@ class ErrorClass:
 
 
 class Class:
-    def __init__(self, name, body, closure):
+    def __init__(self, name, bases, body, closure, evaluator):
         self.name = name
+        self.bases = bases
         self.closure = closure
+        self.mro = [self]
+        for base in bases:
+            self.mro.extend(base.mro)
         self.methods = {}
+        self.class_attrs = {}
+        self.properties = {}
+        for base in reversed(bases):
+            self.methods.update(base.methods)
+            self.class_attrs.update(base.class_attrs)
+            self.properties.update(base.properties)
         for stmt in body:
             if isinstance(stmt, ast.FnDef):
-                fn = Function(stmt.name, stmt.params, stmt.body, closure)
+                fn = Function(
+                    stmt.name, stmt.params, stmt.body, closure,
+                    defining_class=self,
+                    is_static=stmt.is_static,
+                    is_classmethod=stmt.is_classmethod,
+                )
                 self.methods[stmt.name] = fn
+            elif isinstance(stmt, (ast.LetStmt, ast.VarStmt)):
+                value = evaluator.eval_expr(stmt.value, closure)
+                self.class_attrs[stmt.name] = (value, isinstance(stmt, ast.VarStmt))
+            elif isinstance(stmt, ast.PropertyDef):
+                self.properties[stmt.name] = stmt
             else:
                 raise ZdlRuntimeError(
-                    f"Only methods allowed in class body, got {type(stmt).__name__}"
+                    f"Only methods, properties and let/var allowed in class body, "
+                    f"got {type(stmt).__name__}",
+                    stmt.line, stmt.col,
                 )
+
+    def lookup_method(self, name):
+        for cls in self.mro:
+            if name in cls.methods:
+                return cls.methods[name]
+        return None
+
+    def lookup_attr(self, name):
+        for cls in self.mro:
+            if name in cls.class_attrs:
+                return cls.class_attrs[name]
+        return None
+
+    def lookup_property(self, name):
+        for cls in self.mro:
+            if name in cls.properties:
+                return cls.properties[name]
+        return None
 
     def __repr__(self):
         return f"<class {self.name}>"
@@ -133,6 +207,15 @@ class Instance:
         return f"<{self.cls.name} object>"
 
 
+class Super:
+    def __init__(self, instance, remaining):
+        self.instance = instance
+        self.remaining = remaining
+
+    def __repr__(self):
+        return "<super>"
+
+
 class Module:
     def __init__(self, name):
         self.name = name
@@ -140,6 +223,57 @@ class Module:
 
     def __repr__(self):
         return f"<module {self.name}>"
+
+
+class ModuleLoader:
+    """`.zd` dosyalarından modül yükler, önbelleğe alır ve döngüsel import'u engeller."""
+
+    def __init__(self, search_paths=None):
+        self.search_paths = list(search_paths or ["."])
+        self.cache = {}
+        self.loading = []
+
+    def _find_file(self, name):
+        parts = name.replace(".", os.sep)
+        for base in self.search_paths:
+            for candidate in (
+                os.path.join(base, parts + ".zd"),
+                os.path.join(base, parts, "__init__.zd"),
+            ):
+                if os.path.isfile(candidate):
+                    return os.path.abspath(candidate)
+        return None
+
+    def load(self, name, line=None, col=None):
+        path = self._find_file(name)
+        if path is None:
+            raise ZdlRuntimeError(f"module '{name}' not found", line, col)
+        if path in self.cache:
+            return self.cache[path]
+        if path in self.loading:
+            raise ZdlRuntimeError(f"circular import detected for '{name}'", line, col)
+        from .lexer import Lexer
+        from .parser import Parser
+        self.loading.append(path)
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                source = f.read()
+            program = Parser(Lexer(source).tokenize()).parse_program()
+            module_eval = Evaluator(
+                source=source, filename=path,
+                module_loader=self, search_paths=self.search_paths,
+            )
+            module_eval.run(program)
+            module = Module(name)
+            builtin_keys = set(Evaluator().global_env.values)
+            module.attrs = {
+                k: v[0] for k, v in module_eval.global_env.values.items()
+                if k not in builtin_keys
+            }
+            self.cache[path] = module
+            return module
+        finally:
+            self.loading.pop()
 
 
 # ---------- method tables ----------
@@ -300,8 +434,15 @@ DICT_METHODS = {
 
 
 class Evaluator:
-    def __init__(self):
+    def __init__(self, source=None, filename="<input>", module_loader=None,
+                 search_paths=None, argv=None):
         self.global_env = Environment()
+        self.source = source
+        self.filename = filename
+        self.source_lines = source.split("\n") if source else []
+        self.module_loader = module_loader or ModuleLoader(search_paths or ["."])
+        self.argv = argv if argv is not None else []
+        self._current_class_stack = []
         self._install_builtins()
 
     def _install_builtins(self):
@@ -328,6 +469,8 @@ class Evaluator:
                          "RangeError", "AssertionError"):
             b.define(err_name, ErrorClass(err_name), False)
         self._install_modules()
+        from . import stdlib
+        stdlib.install(self)
 
     def _builtin_print(self, args):
         print(*(self._to_string(a) for a in args)); return None
@@ -453,39 +596,42 @@ class Evaluator:
         _random.shuffle(args[0])
         return None
 
+    def _is_callable(self, fn):
+        return isinstance(fn, (Function, BuiltinFunction, BoundMethod, BoundClassMethod))
+
+    def _iterable_items(self, iterable, name):
+        try:
+            return iter(iterable)
+        except TypeError:
+            raise ZdlRuntimeError(f"{name}() needs an iterable")
+
     def _builtin_map(self, args):
         if len(args) != 2:
             raise ZdlRuntimeError("map() takes 2 arguments")
-        if isinstance(args[0], Function):
+        if self._is_callable(args[0]):
             fn, iterable = args
         else:
             iterable, fn = args
-        if not isinstance(fn, Function):
+        if not self._is_callable(fn):
             raise ZdlRuntimeError("map() needs a function")
-        try:
-            return [self._call_function(fn, [item]) for item in iterable]
-        except TypeError:
-            raise ZdlRuntimeError("map() needs an iterable")
+        return [self._call_function(fn, [item]) for item in self._iterable_items(iterable, "map")]
 
     def _builtin_filter(self, args):
         if len(args) != 2:
             raise ZdlRuntimeError("filter() takes 2 arguments")
-        if isinstance(args[0], Function):
+        if self._is_callable(args[0]):
             fn, iterable = args
         else:
             iterable, fn = args
-        if not isinstance(fn, Function):
+        if not self._is_callable(fn):
             raise ZdlRuntimeError("filter() needs a function")
-        try:
-            return [item for item in iterable
-                    if self._truthy(self._call_function(fn, [item]))]
-        except TypeError:
-            raise ZdlRuntimeError("filter() needs an iterable")
+        return [item for item in self._iterable_items(iterable, "filter")
+                if self._truthy(self._call_function(fn, [item]))]
 
     def _builtin_reduce(self, args):
         if len(args) == 2:
             a, b = args
-            if isinstance(a, Function):
+            if self._is_callable(a):
                 fn, iterable = a, b
             else:
                 iterable, fn = a, b
@@ -493,19 +639,16 @@ class Evaluator:
             init = None
         elif len(args) == 3:
             a, b, c = args
-            if isinstance(a, Function):
+            if self._is_callable(a):
                 fn, iterable, init = a, b, c
             else:
                 iterable, fn, init = a, b, c
             has_init = True
         else:
             raise ZdlRuntimeError("reduce() takes 2 or 3 arguments")
-        if not isinstance(fn, Function):
+        if not self._is_callable(fn):
             raise ZdlRuntimeError("reduce() needs a function")
-        try:
-            items = list(iterable)
-        except TypeError:
-            raise ZdlRuntimeError("reduce() needs an iterable")
+        items = list(self._iterable_items(iterable, "reduce"))
         if has_init:
             acc = init
         else:
@@ -526,9 +669,21 @@ class Evaluator:
             return Range(args[0], args[1], False, args[2])
         raise ZdlRuntimeError("range() takes 1-3 arguments")
 
-    def _call_function(self, fn, args, line=None, col=None):
+    def _call_function(self, fn, args, line=None, col=None, implicit_cls=None):
         if isinstance(fn, BoundMethod):
             return self._call_function(fn.fn, [fn.target] + args, line, col)
+        if isinstance(fn, BoundClassMethod):
+            if fn.fn.params and fn.fn.params[0] == "cls":
+                return self._call_function(fn.fn, [fn.cls] + args, line, col)
+            return self._call_function(fn.fn, args, line, col,
+                                       implicit_cls=fn.cls)
+        if isinstance(fn, BuiltinFunction):
+            try:
+                return fn.fn(args)
+            except ZdlError:
+                raise
+            except Exception as e:
+                raise ZdlRuntimeError(f"{type(e).__name__}: {e}", line, col)
         if isinstance(fn, Function):
             if len(args) != len(fn.params):
                 raise ZdlRuntimeError(
@@ -539,46 +694,63 @@ class Evaluator:
             call_env = Environment(parent=fn.closure)
             for name, val in zip(fn.params, args):
                 call_env.define(name, val, mutable=True)
+            if implicit_cls is not None:
+                call_env.define("cls", implicit_cls, mutable=False)
+            if fn.defining_class is not None:
+                self._current_class_stack.append(fn.defining_class)
             try:
-                for stmt in fn.body:
-                    self.exec_stmt(stmt, call_env)
-            except ReturnSignal as r:
-                return r.value
-            return None
+                try:
+                    for stmt in fn.body:
+                        self.exec_stmt(stmt, call_env)
+                except ReturnSignal as r:
+                    return r.value
+                return None
+            finally:
+                if fn.defining_class is not None:
+                    self._current_class_stack.pop()
         raise ZdlRuntimeError(f"'{fn}' is not callable", line, col)
 
+    def _bind_method(self, target, name, method):
+        if method.is_static:
+            return method
+        if method.is_classmethod:
+            cls = target.cls if isinstance(target, Instance) else target
+            return BoundClassMethod(cls, method)
+        if isinstance(target, Instance):
+            return BoundMethod(target, name, method)
+        return method
+
     def _lookup_method(self, target, name, line, col):
-        if isinstance(target, list):
-            table = LIST_METHODS
-        elif isinstance(target, str):
-            table = STR_METHODS
-        elif isinstance(target, dict):
-            table = DICT_METHODS
-        else:
-            raise ZdlRuntimeError(
-                f"Type '{type(target).__name__}' has no methods",
-                line, col,
-            )
+        table = getattr(target, "zdl_methods", None)
+        if table is None:
+            if isinstance(target, list):
+                table = LIST_METHODS
+            elif isinstance(target, str):
+                table = STR_METHODS
+            elif isinstance(target, dict):
+                table = DICT_METHODS
+            else:
+                raise ZdlRuntimeError(
+                    f"Type '{type(target).__name__}' has no methods",
+                    line, col,
+                )
         if name not in table:
-            raise ZdlRuntimeError(
-                f"'{type(target).__name__}' has no method '{name}'",
-                line, col,
-            )
+            label = getattr(target, "name", type(target).__name__)
+            raise ZdlRuntimeError(f"'{label}' has no method '{name}'", line, col)
         return table[name]
 
     def _invoke_method(self, target, name, args, line, col):
+        if isinstance(target, Super):
+            for cls in target.remaining:
+                if name in cls.methods:
+                    return self._call_function(cls.methods[name],
+                                               [target.instance] + args, line, col)
+            raise ZdlRuntimeError(f"super() has no method '{name}'", line, col)
         if isinstance(target, Module):
             if name in target.attrs:
                 fn = target.attrs[name]
-                if isinstance(fn, BuiltinFunction):
-                    try:
-                        return fn.fn(args)
-                    except ZdlRuntimeError:
-                        raise
-                    except Exception as e:
-                        raise ZdlRuntimeError(
-                            f"{type(e).__name__}: {e}", line, col,
-                        )
+                if self._is_callable(fn):
+                    return self._call_function(fn, args, line, col)
                 if callable(fn):
                     try:
                         return fn(args)
@@ -594,13 +766,41 @@ class Evaluator:
             raise ZdlRuntimeError(
                 f"module '{target.name}' has no method '{name}'", line, col,
             )
-        if isinstance(target, Instance):
-            if name in target.cls.methods:
-                method = target.cls.methods[name]
-                return self._call_function(method, [target] + args, line, col)
-            raise ZdlRuntimeError(
-                f"'{target.cls.name}' has no method '{name}'", line, col,
+        if isinstance(target, Class):
+            method = target.lookup_method(name)
+            if method is None:
+                raise ZdlRuntimeError(
+                    f"'{target.name}' has no method '{name}'", line, col,
+                )
+            return self._call_function(
+                self._bind_method(target, name, method), args, line, col,
             )
+        if isinstance(target, Instance):
+            prop = target.cls.lookup_property(name)
+            if prop is not None and prop.setter is None:
+                raise ZdlRuntimeError(
+                    f"property '{name}' has no getter", line, col,
+                )
+            method = target.cls.lookup_method(name)
+            if method is None:
+                raise ZdlRuntimeError(
+                    f"'{target.cls.name}' has no method '{name}'", line, col,
+                )
+            return self._call_function(
+                self._bind_method(target, name, method), args, line, col,
+            )
+        table = getattr(target, "zdl_methods", None)
+        if isinstance(table, dict):
+            if name not in table:
+                raise ZdlRuntimeError(
+                    f"'{type(target).__name__}' has no method '{name}'", line, col,
+                )
+            try:
+                return table[name](args, line, col)
+            except ZdlRuntimeError:
+                raise
+            except Exception as e:
+                raise ZdlRuntimeError(f"{type(e).__name__}: {e}", line, col)
         fn = self._lookup_method(target, name, line, col)
         try:
             return fn(target, args)
@@ -610,15 +810,74 @@ class Evaluator:
             raise ZdlRuntimeError(f"{type(e).__name__}: {e}", line, col)
 
     def run(self, program):
-        for stmt in program.stmts:
-            self.exec_stmt(stmt, self.global_env)
+        try:
+            for stmt in program.stmts:
+                self.exec_stmt(stmt, self.global_env)
+        except (ZdlRuntimeError, ZdlThrowable) as e:
+            self._attach_source(e, e.line)
+            raise
 
     def exec_block(self, stmts, env):
-        for stmt in stmts:
-            self.exec_stmt(stmt, env)
+        try:
+            for stmt in stmts:
+                self.exec_stmt(stmt, env)
+        except (ZdlRuntimeError, ZdlThrowable) as e:
+            self._attach_source(e, e.line)
+            raise
+
+    def _attach_source(self, error, line):
+        if (error.source_line is None and line
+                and 0 < line <= len(self.source_lines)):
+            error.source_line = self.source_lines[line - 1]
+            error.refresh()
+        return error
+
+    def _all_visible_names(self, env):
+        names = []
+        seen = set()
+        while env is not None:
+            for name in env.values:
+                if name not in seen:
+                    seen.add(name)
+                    names.append(name)
+            env = env.parent
+        return names
+
+    @staticmethod
+    def _suggest(name, candidates):
+        def levenshtein(a, b):
+            if len(a) < len(b):
+                a, b = b, a
+            prev = list(range(len(b) + 1))
+            for i, ca in enumerate(a, 1):
+                curr = [i]
+                for j, cb in enumerate(b, 1):
+                    curr.append(min(prev[j] + 1, curr[j - 1] + 1,
+                                    prev[j - 1] + (ca != cb)))
+                prev = curr
+            return prev[-1]
+
+        best = None
+        best_dist = 3
+        for candidate in candidates:
+            dist = levenshtein(name, candidate)
+            if dist < best_dist:
+                best_dist = dist
+                best = candidate
+        return best if best_dist <= 2 else None
 
     def exec_stmt(self, stmt, env):
-        if isinstance(stmt, ast.LetStmt):
+        if isinstance(stmt, ast.AssertStmt):
+            if not self._truthy(self.eval_expr(stmt.cond, env)):
+                msg = (self._to_string(self.eval_expr(stmt.message, env))
+                       if stmt.message is not None else "assertion failed")
+                raise ZdlThrowable("AssertionError", msg,
+                                   stmt.line, stmt.col)
+        elif isinstance(stmt, ast.MultiAssignStmt):
+            self._exec_multi_assign(stmt, env)
+        elif isinstance(stmt, (ast.ImportStmt, ast.FromImportStmt)):
+            self._exec_import(stmt, env)
+        elif isinstance(stmt, ast.LetStmt):
             val = self.eval_expr(stmt.value, env)
             env.define(stmt.name, val, mutable=False)
         elif isinstance(stmt, ast.VarStmt):
@@ -700,21 +959,79 @@ class Evaluator:
                     f"Cannot set attribute on '{type(target).__name__}'",
                     stmt.line, stmt.col,
                 )
-            if stmt.name not in target.attrs:
-                raise ZdlRuntimeError(
-                    f"'{target.cls.name}' has no attribute '{stmt.name}'",
-                    stmt.line, stmt.col,
-                )
+            prop = target.cls.lookup_property(stmt.name)
+            if stmt.name in target.attrs:
+                current = target.attrs[stmt.name]
+            elif prop is not None:
+                current = self._property_value(target, prop,
+                                               stmt.line, stmt.col)
+            else:
+                attr = target.cls.lookup_attr(stmt.name)
+                if attr is None:
+                    raise ZdlRuntimeError(
+                        f"'{target.cls.name}' has no attribute '{stmt.name}'",
+                        stmt.line, stmt.col,
+                    )
+                current = attr[0]
             val = self.eval_expr(stmt.value, env)
-            current = target.attrs[stmt.name]
             new_val = self._apply_binop(stmt.op[:-1], current, val,
                                         stmt.line, stmt.col)
-            target.attrs[stmt.name] = new_val
+            if prop is not None:
+                self._call_property_setter(target, prop, new_val,
+                                           stmt.line, stmt.col)
+            else:
+                target.attrs[stmt.name] = new_val
         elif isinstance(stmt, ast.DelStmt):
             for target_expr in stmt.targets:
                 self._exec_del(target_expr, env)
         else:
             raise ZdlRuntimeError(f"Unknown statement: {type(stmt).__name__}")
+
+    def _exec_multi_assign(self, stmt, env):
+        value = self.eval_expr(stmt.value, env)
+        targets = stmt.targets
+        bindings = {}
+        if len(targets) == 1:
+            sub = self._match_pattern(targets[0], value, env)
+            if sub is None:
+                raise ZdlRuntimeError(
+                    f"Cannot unpack '{self._to_string(value)}'",
+                    stmt.line, stmt.col,
+                )
+            bindings.update(sub)
+        else:
+            if not isinstance(value, (list, tuple)) or len(value) != len(targets):
+                raise ZdlRuntimeError(
+                    f"Cannot unpack {len(targets)} values from "
+                    f"'{self._to_string(value)}'", stmt.line, stmt.col,
+                )
+            for pat, item in zip(targets, value):
+                sub = self._match_pattern(pat, item, env)
+                if sub is None:
+                    raise ZdlRuntimeError(
+                        f"Cannot unpack '{self._to_string(value)}'",
+                        stmt.line, stmt.col,
+                    )
+                bindings.update(sub)
+        for name, val in bindings.items():
+            if stmt.kind in ("let", "var"):
+                env.define(name, val, mutable=(stmt.kind == "var"))
+            else:
+                env.set(name, val, stmt.line, stmt.col)
+
+    def _exec_import(self, stmt, env):
+        module = self.module_loader.load(stmt.module_path, stmt.line, stmt.col)
+        if isinstance(stmt, ast.ImportStmt):
+            name = stmt.alias or stmt.module_path.split(".")[0]
+            env.define(name, module, mutable=False)
+            return
+        for name, alias in stmt.items:
+            if name not in module.attrs:
+                raise ZdlRuntimeError(
+                    f"cannot import name '{name}' from '{stmt.module_path}'",
+                    stmt.line, stmt.col,
+                )
+            env.define(alias or name, module.attrs[name], mutable=False)
 
     def _exec_if(self, stmt, env):
         if self._truthy(self.eval_expr(stmt.cond, env)):
@@ -745,9 +1062,19 @@ class Evaluator:
             raise ZdlRuntimeError(
                 f"'{iterable}' is not iterable", stmt.line, stmt.col,
             )
+        names = stmt.vars or [stmt.var]
         for item in iterator:
             iter_env = Environment(parent=env)
-            iter_env.define(stmt.var, item, mutable=True)
+            if len(names) > 1:
+                if not isinstance(item, (list, tuple)) or len(item) != len(names):
+                    raise ZdlRuntimeError(
+                        f"Cannot unpack {len(names)} values from '{self._to_string(item)}'",
+                        stmt.line, stmt.col,
+                    )
+                for name, value in zip(names, item):
+                    iter_env.define(name, value, mutable=True)
+            else:
+                iter_env.define(names[0], item, mutable=True)
             try:
                 self.exec_block(stmt.body, iter_env)
             except BreakSignal:
@@ -852,13 +1179,51 @@ class Evaluator:
                 self.exec_block(stmt.finally_body, Environment(parent=env))
 
     def _exec_class(self, stmt, env):
-        cls = Class(stmt.name, stmt.body, env)
+        if len(stmt.bases) > 1:
+            raise ZdlRuntimeError(
+                "Multiple inheritance is not supported in v0.2.0",
+                stmt.line, stmt.col,
+            )
+        bases = []
+        for base_name in stmt.bases:
+            base = env.get(base_name, stmt.line, stmt.col)
+            if not isinstance(base, Class):
+                raise ZdlRuntimeError(
+                    f"Cannot inherit from non-class '{base_name}'",
+                    stmt.line, stmt.col,
+                )
+            bases.append(base)
+        cls = Class(stmt.name, bases, stmt.body, env, self)
         env.define(stmt.name, cls, mutable=False)
+
+    def _call_property_setter(self, instance, prop, value, line, col):
+        if prop.setter is None:
+            raise ZdlRuntimeError(
+                f"property '{prop.name}' has no setter", line, col,
+            )
+        fn = Function(f"{prop.name}.setter", ["self"] + list(prop.setter_params),
+                      prop.setter, instance.cls.closure,
+                      defining_class=instance.cls)
+        self._call_function(fn, [instance, value], line, col)
+
+    def _property_value(self, instance, prop, line, col):
+        if prop.getter is None:
+            raise ZdlRuntimeError(
+                f"property '{prop.name}' has no getter", line, col,
+            )
+        fn = Function(prop.name, ["self"], prop.getter, instance.cls.closure,
+                      defining_class=instance.cls)
+        return self._call_function(fn, [instance], line, col)
 
     def _exec_attr_assign(self, stmt, env):
         target = self.eval_expr(stmt.target, env)
         value = self.eval_expr(stmt.value, env)
         if isinstance(target, Instance):
+            prop = target.cls.lookup_property(stmt.name)
+            if prop is not None:
+                self._call_property_setter(target, prop, value,
+                                           stmt.line, stmt.col)
+                return
             target.attrs[stmt.name] = value
         else:
             raise ZdlRuntimeError(
@@ -918,7 +1283,7 @@ class Evaluator:
                     out.append(self._to_string(self.eval_expr(part, env)))
             return "".join(out)
         if isinstance(expr, ast.Ident):
-            return env.get(expr.name, expr.line, expr.col)
+            return env.get(expr.name, expr.line, expr.col, self)
         if isinstance(expr, ast.ListLit):
             return [self.eval_expr(e, env) for e in expr.elements]
         if isinstance(expr, ast.TupleLit):
@@ -929,22 +1294,30 @@ class Evaluator:
                 result[self.eval_expr(key_node, env)] = self.eval_expr(val_node, env)
             return result
         if isinstance(expr, ast.ListComp):
-            iterable = self.eval_expr(expr.iterable, env)
-            result = []
-            try:
-                iterator = iter(iterable)
-            except TypeError:
+            generators = expr.generators or [(expr.var, expr.iterable)]
+            return [self.eval_expr(expr.element, e)
+                    for e in self._comp_environments(
+                        generators, expr.cond, env, expr.line, expr.col,
+                    )]
+        if isinstance(expr, ast.DictComp):
+            return {self.eval_expr(expr.key, e): self.eval_expr(expr.value, e)
+                    for e in self._comp_environments(
+                        expr.generators, expr.cond, env, expr.line, expr.col,
+                    )}
+        if isinstance(expr, ast.SuperExpr):
+            if not self._current_class_stack:
                 raise ZdlRuntimeError(
-                    f"'{iterable}' is not iterable", expr.line, expr.col,
+                    "super() outside method", expr.line, expr.col,
                 )
-            for item in iterator:
-                iter_env = Environment(parent=env)
-                iter_env.define(expr.var, item, mutable=True)
-                if expr.cond is not None:
-                    if not self._truthy(self.eval_expr(expr.cond, iter_env)):
-                        continue
-                result.append(self.eval_expr(expr.element, iter_env))
-            return result
+            try:
+                instance = env.get("self", expr.line, expr.col)
+            except ZdlRuntimeError:
+                raise ZdlRuntimeError(
+                    "super() requires 'self'", expr.line, expr.col,
+                )
+            current = self._current_class_stack[-1]
+            idx = current.mro.index(current)
+            return Super(instance, current.mro[idx + 1:])
         if isinstance(expr, ast.Slice):
             start = None if expr.start is None else self.eval_expr(expr.start, env)
             stop = None if expr.stop is None else self.eval_expr(expr.stop, env)
@@ -988,12 +1361,35 @@ class Evaluator:
                     f"module '{target.name}' has no attribute '{expr.name}'",
                     expr.line, expr.col,
                 )
+            if isinstance(target, Class):
+                attr = target.lookup_attr(expr.name)
+                if attr is not None:
+                    return attr[0]
+                if target.lookup_property(expr.name) is not None:
+                    raise ZdlRuntimeError(
+                        f"property '{expr.name}' requires an instance",
+                        expr.line, expr.col,
+                    )
+                method = target.lookup_method(expr.name)
+                if method is not None:
+                    return self._bind_method(target, expr.name, method)
+                raise ZdlRuntimeError(
+                    f"'{target.name}' has no attribute '{expr.name}'",
+                    expr.line, expr.col,
+                )
             if isinstance(target, Instance):
                 if expr.name in target.attrs:
                     return target.attrs[expr.name]
-                if expr.name in target.cls.methods:
-                    return BoundMethod(target, expr.name,
-                                       target.cls.methods[expr.name])
+                prop = target.cls.lookup_property(expr.name)
+                if prop is not None:
+                    return self._property_value(target, prop,
+                                                expr.line, expr.col)
+                attr = target.cls.lookup_attr(expr.name)
+                if attr is not None:
+                    return attr[0]
+                method = target.cls.lookup_method(expr.name)
+                if method is not None:
+                    return self._bind_method(target, expr.name, method)
                 raise ZdlRuntimeError(
                     f"'{target.cls.name}' has no attribute '{expr.name}'",
                     expr.line, expr.col,
@@ -1010,6 +1406,36 @@ class Evaluator:
                             [ast.ReturnStmt(value=expr.body)], env)
         raise ZdlRuntimeError(f"Unknown expression: {type(expr).__name__}")
 
+    def _comp_environments(self, generators, cond, env, line, col):
+        def recurse(idx, cur_env):
+            if idx == len(generators):
+                if cond is None or self._truthy(self.eval_expr(cond, cur_env)):
+                    yield cur_env
+                return
+            var, iterable_node = generators[idx]
+            iterable = self.eval_expr(iterable_node, cur_env)
+            try:
+                iterator = iter(iterable)
+            except TypeError:
+                raise ZdlRuntimeError(
+                    f"'{iterable}' is not iterable", line, col,
+                )
+            for item in iterator:
+                next_env = Environment(parent=cur_env)
+                if isinstance(var, list):
+                    if not isinstance(item, (list, tuple)) or len(item) != len(var):
+                        raise ZdlRuntimeError(
+                            f"Cannot unpack {len(var)} values from "
+                            f"'{self._to_string(item)}'", line, col,
+                        )
+                    for name, val in zip(var, item):
+                        next_env.define(name, val, mutable=True)
+                else:
+                    next_env.define(var, item, mutable=True)
+                yield from recurse(idx + 1, next_env)
+
+        yield from recurse(0, env)
+
     def _truthy(self, v):
         return bool(v)
 
@@ -1020,10 +1446,12 @@ class Evaluator:
             return "true" if v else "false"
         if isinstance(v, Module):
             return f"<module {v.name}>"
-        if isinstance(v, Instance) and "__str__" in v.cls.methods:
-            result = self._call_function(v.cls.methods["__str__"], [v])
-            if isinstance(result, str):
-                return result
+        if isinstance(v, Instance):
+            method = v.cls.lookup_method("__str__")
+            if method is not None and not method.is_static and not method.is_classmethod:
+                result = self._call_function(method, [v])
+                if isinstance(result, str):
+                    return result
         return str(v)
 
     def _process_escapes(self, s):
@@ -1090,9 +1518,15 @@ class Evaluator:
             if op == ">=": return l >= r
             if op == "in": return l in r
             if op == "not in": return l not in r
-        except TypeError as e:
+        except (TypeError, ZeroDivisionError, ValueError, OverflowError) as e:
+            hint = None
+            if isinstance(e, TypeError) and op == "+":
+                hint = (f"cannot add {type(l).__name__} and {type(r).__name__}; "
+                        f"try converting with str(), int() or float()")
+            elif isinstance(e, ZeroDivisionError):
+                hint = "division by zero is not allowed"
             raise ZdlRuntimeError(
-                f"TypeError: {e}", line, col
+                f"{type(e).__name__}: {e}", line, col, hint=hint,
             )
         raise ZdlRuntimeError(f"Unknown operator: {op}", line, col)
 
@@ -1110,7 +1544,13 @@ class Evaluator:
         callee = self.eval_expr(expr.callee, env)
         args = [self.eval_expr(a, env) for a in expr.args]
         if isinstance(callee, BuiltinFunction):
-            return callee.fn(args)
+            try:
+                return callee.fn(args)
+            except ZdlError:
+                raise
+            except Exception as e:
+                raise ZdlRuntimeError(f"{type(e).__name__}: {e}",
+                                       expr.line, expr.col)
         if isinstance(callee, ErrorClass):
             if len(args) == 0:
                 message = ""
@@ -1122,14 +1562,14 @@ class Evaluator:
                     expr.line, expr.col,
                 )
             return ZdlThrowable(callee.name, message)
-        if isinstance(callee, BoundMethod):
-            return self._call_function(callee.fn, [callee.target] + args,
-                                       expr.line, expr.col)
+        if isinstance(callee, (BoundMethod, BoundClassMethod)):
+            return self._call_function(callee, args, expr.line, expr.col)
         if isinstance(callee, Class):
             instance = Instance(callee)
-            if "__init__" in callee.methods:
-                self._call_function(callee.methods["__init__"],
-                                    [instance] + args, expr.line, expr.col)
+            init = callee.lookup_method("__init__")
+            if init is not None:
+                self._call_function(init, [instance] + args,
+                                    expr.line, expr.col)
             elif args:
                 raise ZdlRuntimeError(
                     f"{callee.name}() takes 0 arguments, got {len(args)}",

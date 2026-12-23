@@ -1,0 +1,24 @@
+# ---------- Faz 11: assert ----------
+assert 1 + 1 == 2
+assert true
+
+let x = 5
+assert x > 0, "x pozitif olmalı"
+
+try:
+    assert false, "bu başarısız"
+catch AssertionError as e:
+    print("assert: {e}")
+
+fn pozitif(n):
+    assert n > 0, "negatif olamaz"
+    return n
+
+print(pozitif(5))
+try:
+    pozitif(-1)
+catch AssertionError as e:
+    print(e)
+
+print("not precedence:", not 1 == 2)
+print("done")

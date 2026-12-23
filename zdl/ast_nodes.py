@@ -50,6 +50,7 @@ class ListComp(Node):
     var: str = ""
     iterable: Node = None
     cond: Optional[Node] = None
+    generators: list = field(default_factory=list)  # [(var, iterable), ...]
 
 @dataclass
 class BinOp(Node):
@@ -91,6 +92,38 @@ class Lambda(Node):
 
 
 @dataclass
+class DictComp(Node):
+    key: Node = None
+    value: Node = None
+    generators: list = field(default_factory=list)
+    cond: Optional[Node] = None
+
+@dataclass
+class AssertStmt(Node):
+    cond: Node = None
+    message: Optional[Node] = None
+
+@dataclass
+class MultiAssignStmt(Node):
+    targets: list = field(default_factory=list)  # BindPattern / ListPattern / ...
+    value: Node = None
+    kind: str = "assign"  # "let", "var", "assign"
+
+@dataclass
+class ImportStmt(Node):
+    module_path: str = ""
+    alias: Optional[str] = None
+
+@dataclass
+class FromImportStmt(Node):
+    module_path: str = ""
+    items: list = field(default_factory=list)  # [(name, alias), ...]
+
+@dataclass
+class SuperExpr(Node):
+    pass
+
+@dataclass
 class LetStmt(Node):
     name: str = ""
     value: Node = None
@@ -116,6 +149,8 @@ class FnDef(Node):
     name: str = ""
     params: list = field(default_factory=list)
     body: list = field(default_factory=list)
+    is_static: bool = False
+    is_classmethod: bool = False
 
 @dataclass
 class ReturnStmt(Node):
@@ -140,6 +175,7 @@ class WhileStmt(Node):
 @dataclass
 class ForStmt(Node):
     var: str = ""
+    vars: list = field(default_factory=list)
     iterable: Node = None
     body: list = field(default_factory=list)
 
@@ -226,8 +262,16 @@ class AttrAssignStmt(Node):
 
 
 @dataclass
+class PropertyDef(Node):
+    name: str = ""
+    getter: Optional[list] = None
+    setter: Optional[list] = None
+    setter_params: list = field(default_factory=list)
+
+@dataclass
 class ClassDef(Node):
     name: str = ""
+    bases: list = field(default_factory=list)
     body: list = field(default_factory=list)
 
 

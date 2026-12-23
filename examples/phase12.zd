@@ -1,0 +1,22 @@
+# ---------- Faz 12: Slice Assignment + Multiple Assignment ----------
+var lst = [1, 2, 3, 4, 5]
+lst[1:4] = [20, 30, 40]
+print(lst)
+lst[0:2] = [100]
+print(lst)
+var l2 = [0, 1, 2, 3, 4]
+l2[::2] = [9, 9, 9]
+print(l2)
+
+let a, b = 1, 2
+print("a={a}, b={b}")
+
+var p, q = 10, 20
+p, q = q, p
+print("swap: {p}, {q}")
+
+let (first, second) = (10, 20)
+let [f, s] = [30, 40]
+let (x, (y, z)) = (1, (2, 3))
+print(first, second, f, s, x, y, z)
+print("done")

@@ -43,3 +43,8 @@ let name = "World"
 print("Hello, {name}!")
 print("1 + 1 = {1 + 1}")
 print("Literal: {{name}}")    # → Literal: {name}
+```
+
+> Not: Bu dosya ilk tasarım notlarıdır. `import` ve `pub` v0.2.0'da
+> uygulandı; `async / await` v0.3 için planlandı. Güncel durum için
+> `README.md` ve `CHANGELOG.md` dosyalarına bakın.

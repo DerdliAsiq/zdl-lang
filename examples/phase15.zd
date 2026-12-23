@@ -1,0 +1,23 @@
+# ---------- Faz 15: Class-level + static/class fn + pub ----------
+class Daire:
+    let pi = 3.14159
+    pub fn __init__(self, r):
+        self.r = r
+    fn alan(self):
+        return Daire.pi * self.r * self.r
+    static fn cevre(r):
+        return 2 * Daire.pi * r
+
+print(Daire.pi, Daire.cevre(2))
+let d = Daire(2)
+print(d.alan(), d.cevre(2))
+
+class Kisi:
+    fn __init__(self, ad):
+        self.ad = ad
+    class fn from_upper(name):
+        return Kisi(name.upper())
+
+let k = Kisi.from_upper("ali")
+print(k.ad)
+print("done")

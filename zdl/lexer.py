@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from .tokens import TokenType, Token, KEYWORDS
 from .errors import ZdlSyntaxError
 

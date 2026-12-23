@@ -1,0 +1,15 @@
+# ---------- Faz 13: Dict + Nested Comprehension ----------
+let squares = {x: x * x for x in 0..5}
+print(squares)
+let evens = {x: x * x for x in 0..5 if x % 2 == 0}
+print(evens)
+let filtered = {k: v for k, v in [("a", 1), ("b", 2), ("c", 3)] if v > 1}
+print(filtered)
+
+let pairs = [(x, y) for x in 0..3 for y in 0..3 if x != y]
+print(pairs)
+let flat = [n for row in [[1, 2, 3], [4, 5], [6]] for n in row]
+print(flat)
+let matrix = [[x * y for y in 0..3] for x in 0..3]
+print(matrix)
+print("done")

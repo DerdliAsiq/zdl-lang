@@ -1,0 +1,7 @@
+# ---------- Faz 17: import / modül sistemi ----------
+import utils as u
+from utils import topla as add, kare, PI
+
+print(u.topla(3, 4))
+print(add(5, 6), kare(4), PI)
+print("done")

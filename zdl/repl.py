@@ -3,7 +3,7 @@ import sys
 from . import __version__
 from .lexer import Lexer
 from .parser import Parser
-from .evaluator import Evaluator, BuiltinFunction, ErrorClass
+from .evaluator import Evaluator, BuiltinFunction, ErrorClass, Module
 from .errors import (
     ZdlError, ZdlRuntimeError,
     ReturnSignal, BreakSignal, ContinueSignal, ZdlThrowable,
@@ -94,7 +94,7 @@ class Repl:
         user_vars = []
         for name in sorted(env.values):
             value, mutable = env.values[name]
-            if isinstance(value, (BuiltinFunction, ErrorClass)):
+            if isinstance(value, (BuiltinFunction, ErrorClass, Module)):
                 continue
             user_vars.append((name, value, mutable))
         if not user_vars:

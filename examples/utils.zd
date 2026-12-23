@@ -1,0 +1,8 @@
+# Yardımcı modül — phase17.zd tarafından import edilir
+let PI = 3.14159
+
+fn topla(a, b):
+    return a + b
+
+fn kare(x):
+    return x * x

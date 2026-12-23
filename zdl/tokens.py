@@ -42,6 +42,9 @@ class TokenType(Enum):
     THROW = auto()
     ASYNC = auto()
     AWAIT = auto()
+    ASSERT = auto()
+    STATIC = auto()
+    PROPERTY = auto()
 
     # Operators
     ASSIGN = auto()
@@ -126,4 +129,7 @@ KEYWORDS = {
     "throw": TokenType.THROW,
     "async": TokenType.ASYNC,
     "await": TokenType.AWAIT,
+    "assert": TokenType.ASSERT,
+    "static": TokenType.STATIC,
+    "property": TokenType.PROPERTY,
 }

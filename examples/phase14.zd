@@ -1,0 +1,25 @@
+# ---------- Faz 14: Kalıtım + super() ----------
+class Hayvan:
+    let tur = "hayvan"
+    fn __init__(self, ad):
+        self.ad = ad
+    fn ses(self):
+        return "..."
+    fn __str__(self):
+        return "Hayvan({self.ad})"
+
+class Kedi(Hayvan):
+    fn __init__(self, ad, renk):
+        super().__init__(ad)
+        self.renk = renk
+    fn ses(self):
+        return "miyav"
+    fn __str__(self):
+        return "Kedi({self.ad}, {self.renk})"
+
+let h = Hayvan("Bilinmeyen")
+let k = Kedi("Pamuk", "beyaz")
+print(h.ad, h.ses(), h)
+print(k.ad, k.ses(), k)
+print(k.tur, Hayvan.tur)
+print("done")

@@ -1,0 +1,35 @@
+# ---------- Faz 20: v0.2.0 karma örnek program ----------
+import utils
+
+class Urun:
+    let vergi = 0.18
+    fn __init__(self, ad, fiyat):
+        assert fiyat >= 0, "fiyat negatif olamaz"
+        self.ad = ad
+        self.fiyat = fiyat
+    property toplam:
+        get:
+            return self.fiyat * (1 + Urun.vergi)
+        set(deger):
+            self.fiyat = deger / (1 + Urun.vergi)
+    fn __str__(self):
+        return "{self.ad}: {self.fiyat}"
+
+class IndirimliUrun(Urun):
+    fn __init__(self, ad, fiyat, oran):
+        super().__init__(ad, fiyat)
+        self.oran = oran
+    fn __str__(self):
+        return "{self.ad}: {self.fiyat} (-%{self.oran})"
+
+let urunler = [Urun("Kalem", 10), IndirimliUrun("Defter", 20, 25)]
+var toplamlar = [u.toplam for u in urunler if u.fiyat > 5]
+urunler[1].toplam = 30
+
+let ozet = {u.ad: u.fiyat for u in urunler}
+print(utils.topla(2, 3))
+print(toplamlar)
+print(ozet)
+for u in urunler:
+    print(u)
+print("done")

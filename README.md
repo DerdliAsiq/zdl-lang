@@ -8,7 +8,7 @@
 
 ZeroDay Club için eğitim amaçlı geliştirilmiş, Python'dan esinlenmiş programlama dili.
 
-[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)]()
 [![Python](https://img.shields.io/badge/python-3.8%2B-yellow.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 [![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)]()
@@ -22,6 +22,7 @@ ZeroDay Club için eğitim amaçlı geliştirilmiş, Python'dan esinlenmiş prog
 - [Neden ZDL?](#neden-zdl)
 - [Kurulum](#kurulum)
 - [Hızlı Başlangıç](#hızlı-başlangıç)
+- [v0.2.0 — Yeni Özellikler](#v020--yeni-özellikler)
 - [Dil Rehberi](#dil-rehberi)
 - [Standart Kütüphane](#standart-kütüphane)
 - [REPL](#repl)
@@ -90,7 +91,7 @@ zorunda değilsin — ama istersen gücü orada.
 | Boolean | `True` / `False` | `true` / `false` |
 | `None` | `None` | `none` |
 | Pattern matching | `match/case` (3.10+) | `match/case` (0.1.0'dan) |
-| Modül | `import math` | `math.sqrt(16)` (builtin) |
+| Modül | `import math` | `math.sqrt(16)` (builtin) + `import utils` (.zd) |
 
 ---
 
@@ -157,19 +158,154 @@ zdl merhaba.zd
 Merhaba, ZeroDay!
 5! = 120
 ```
-MDEOF
-
-wc -l ~/zdl-lang/README.md
-```
-
-**Beklenen:** `~140` satır.
 
 ---
 
-## 📦 Parça 2/7 — Dil Rehberi: Değişkenler + Veri Tipleri + Operatörler
+## v0.2.0 — Yeni Özellikler
 
-```bash
-cat >> ~/zdl-lang/README.md << 'MDEOF'
+> `examples/phase11.zd` – `examples/phase20.zd` bu bölümdeki tüm özellikleri
+> çalışır halde gösterir.
+
+### `assert`
+
+Başarısız olan `assert`, yakalanabilir bir `AssertionError` fırlatır:
+
+```zdl
+let x = 5
+assert x > 0, "x pozitif olmalı"
+try:
+    assert false, "bu başarısız"
+catch AssertionError as e:
+    print("assert: {e}")
+```
+
+### Multiple Assignment ve Slice Assignment
+
+```zdl
+let a, b = 1, 2
+var p, q = 10, 20
+p, q = q, p              # swap
+let (first, second) = (10, 20)
+let [f, s] = [30, 40]
+let (x, (y, z)) = (1, (2, 3))
+
+var lst = [1, 2, 3, 4, 5]
+lst[1:4] = [20, 30, 40]  # → [1, 20, 30, 40, 5]
+lst[::2] = [9, 9, 9]     # → [9, 20, 9, 40, 9]
+```
+
+### Dict ve Nested Comprehension
+
+```zdl
+let kareler = {x: x * x for x in 0..5 if x % 2 == 0}
+let ciftler = [(x, y) for x in 0..3 for y in 0..3 if x != y]
+let matris = [[x * y for y in 0..3] for x in 0..3]
+```
+
+### Kalıtım ve `super()`
+
+Tekli kalıtım desteklenir; çoklu kalıtım v0.3'e ertelendi.
+
+```zdl
+class Hayvan:
+    fn __init__(self, ad):
+        self.ad = ad
+    fn ses(self):
+        return "..."
+
+class Kedi(Hayvan):
+    fn __init__(self, ad, renk):
+        super().__init__(ad)
+        self.renk = renk
+    fn ses(self):
+        return "miyav"
+
+let k = Kedi("Pamuk", "beyaz")
+print(k.ses())
+```
+
+### Class-level Alanlar, `static fn`, `class fn`, `pub`
+
+```zdl
+class Daire:
+    let pi = 3.14159
+    pub fn __init__(self, r):
+        self.r = r
+    fn alan(self):
+        return Daire.pi * self.r * self.r
+    static fn cevre(r):
+        return 2 * Daire.pi * r
+
+class Kisi:
+    fn __init__(self, ad):
+        self.ad = ad
+    class fn from_upper(name):
+        return Kisi(name.upper())
+
+print(Daire.cevre(2))
+print(Kisi.from_upper("ali").ad)
+```
+
+### Property Getter / Setter
+
+```zdl
+class Kutu:
+    fn __init__(self, g, y):
+        self.g = g
+        self.y = y
+    property alan:
+        get:
+            return self.g * self.y
+        set(deger):
+            self.y = deger / self.g
+
+let k = Kutu(10, 5)
+print(k.alan)       # → 50
+k.alan = 100        # → y = 10
+```
+
+### `import` / Modül Sistemi
+
+```zdl
+# utils.zd
+fn topla(a, b):
+    return a + b
+let PI = 3.14
+```
+
+```zdl
+# main.zd
+import utils as u
+from utils import topla as add, PI
+print(u.topla(3, 4), add(5, 6), PI)
+```
+
+`import pack.utils` → `pack/utils.zd`; `import pack` → `pack/__init__.zd`.
+Modüller önbelleğe alınır ve döngüsel import engellenir.
+
+### Dosya I/O, `os`, `sys`, `json`
+
+```zdl
+let yol = os.path.join(os.getcwd(), "demo.txt")
+let f = open(yol, "w")
+f.write("Merhaba ZDL\n")
+f.close()
+print(os.path.exists(yol))
+os.remove(yol)
+print(json.stringify({"a": [1, true, none]}))
+print(json.parse('{{"x": 42}}')["x"])
+```
+
+### Hata Mesajları 2.0
+
+Hatalar artık kaynak satırını, işaretçiyi ve mümkünse öneriyi gösterir:
+
+```
+main.zd:1: RuntimeError: 'prit' is not defined (line 1, col 7)
+  1 | prit("hello")
+    |       ^
+  Hint: did you mean 'print'?
+```
 
 ---
 
@@ -351,19 +487,6 @@ for i in 0..5:
 print(len(0..10))     # → 10
 print(5 in 0..10)     # → true
 ```
-MDEOF
-
-wc -l ~/zdl-lang/README.md
-```
-
-**Beklenen:** `~350` satır (toplam).
-
----
-
-## 📦 Parça 3/7 — String Interpolation + Kontrol Akışı + Fonksiyonlar
-
-```bash
-cat >> ~/zdl-lang/README.md << 'MDEOF'
 
 ---
 
@@ -377,7 +500,9 @@ print("Hello, {isim}!")         # → Hello, World!
 print("1 + 1 = {1 + 1}")        # → 1 + 1 = 2
 print("2 ** 10 = {2 ** 10}")    # → 2 ** 10 = 1024
 
-fn kare(n): return n * n
+fn kare(n):
+    return n * n
+
 print("kare(5) = {kare(5)}")    # → kare(5) = 25
 
 # Literal { karakteri
@@ -605,19 +730,6 @@ fn fib(n):
 
 print(fib(10))    # → 55
 ```
-MDEOF
-
-wc -l ~/zdl-lang/README.md
-```
-
-**Beklenen:** `~600` satır.
-
----
-
-## 📦 Parça 4/7 — Pipe + Koleksiyonlar + Comprehension + Slicing + Pattern Matching
-
-```bash
-cat >> ~/zdl-lang/README.md << 'MDEOF'
 
 ---
 
@@ -626,7 +738,8 @@ cat >> ~/zdl-lang/README.md << 'MDEOF'
 `x |> f(a)` ifadesi `f(x, a)`'ya eşdeğerdir. **Pipe, soldaki değeri ilk argüman olarak enjekte eder.**
 
 ```zdl
-fn topla(a, b): return a + b
+fn topla(a, b):
+    return a + b
 
 print(5 |> topla(3))     # → 8  (topla(5, 3))
 ```
@@ -634,8 +747,11 @@ print(5 |> topla(3))     # → 8  (topla(5, 3))
 #### Zincirleme
 
 ```zdl
-fn iki_kat(n): return n * 2
-fn buyuk_mu(n): return n > 10
+fn iki_kat(n):
+    return n * 2
+
+fn buyuk_mu(n):
+    return n > 10
 
 let sonuc = 10 |> iki_kat |> buyuk_mu
 print(sonuc)    # → true
@@ -941,19 +1057,6 @@ fn deger_bicimle(v):
         case _:
             return "büyük"
 ```
-MDEOF
-
-wc -l ~/zdl-lang/README.md
-```
-
-**Beklenen:** `~950` satır.
-
----
-
-## 📦 Parça 5/7 — Sınıflar + Hata Yönetimi + Stdlib
-
-```bash
-cat >> ~/zdl-lang/README.md << 'MDEOF'
 
 ---
 
@@ -1056,13 +1159,13 @@ print(f())          # → 3
 print(f())          # → 4
 ```
 
-#### Sınırlamalar (v0.1)
+#### v0.2.0 ile Gelenler
 
-- ❌ Kalıtım (`class B(A):`) — v0.2
-- ❌ `super()` — v0.2
-- ❌ Class-level değişkenler — v0.2
-- ❌ `@staticmethod` / `@classmethod` — v0.2
-- ❌ Property getter/setter — v0.2
+- ✅ Kalıtım (`class B(A):`), `super()` ve tekli MRO
+- ✅ Class-level `let`/`var`, `static fn`, `class fn`, `pub fn`
+- ✅ `property` getter/setter blokları
+
+(Bkz. [v0.2.0 — Yeni Özellikler](#v020--yeni-özellikler))
 
 ---
 
@@ -1072,10 +1175,12 @@ ZDL iki tür hata ayırır:
 
 | Tür | Kaynak | Yakalanır? |
 |-----|--------|------------|
-| **`ZdlRuntimeError`** | Dil hataları (`1/0`, tanımsız değişken) | ❌ Program çöker |
-| **`ZdlThrowable`** | Kullanıcı `throw`'ları | ✅ `catch` yakalar |
+| **`ZdlRuntimeError`** | Dil hataları (`1/0`, tanımsız değişken) | ❌ Program çöker (satır + işaretçi + `Hint` gösterilir) |
+| **`ZdlThrowable`** | Kullanıcı `throw` ve `assert` hataları | ✅ `catch` yakalar |
 
 **Bu ayrım bilinçlidir** — dil hataları gerçek hatalardır, gizlenmemeli.
+v0.2.0'dan itibaren her iki tür de kaynak satırı ve kolon işaretçisiyle
+gösterilir; tanımsız isimlerde yakın isim önerisi (`Hint`) eklenir.
 
 #### `throw`
 
@@ -1161,7 +1266,8 @@ catch:
 
 ## Standart Kütüphane
 
-ZDL'de **`import` yoktur** — tüm modüller ve builtin'ler doğrudan erişilebilir.
+Tüm modüller ve builtin'ler doğrudan erişilebilir; kendi `.zd` dosyalarını
+`import` ile de yükleyebilirsin ([v0.2.0 — Yeni Özellikler](#v020--yeni-özellikler)).
 
 ### Builtin Fonksiyonlar
 
@@ -1184,6 +1290,7 @@ ZDL'de **`import` yoktur** — tüm modüller ve builtin'ler doğrudan erişileb
 | `map(fn, x)` | Dönüştür | `map(fn(n): n*2, [1,2])` |
 | `filter(fn, x)` | Filtrele | `filter(fn(n): n>1, [1,2])` |
 | `reduce(fn, x, init)` | İndirge | `reduce(fn(a,b): a+b, [1,2], 0)` |
+| `open(path, mode)` | Dosya aç (`r`, `w`, `a`, ...) | `open("a.txt", "w")` |
 
 ### `math` Modülü
 
@@ -1235,19 +1342,39 @@ ZDL'de **`import` yoktur** — tüm modüller ve builtin'ler doğrudan erişileb
 | `time.sleep(sec)` | Uyu (float saniye) |
 | `time.perf_counter()` | Yüksek çözünürlüklü sayaç |
 | `time.perf()` | `perf_counter` alias |
-MDEOF
 
-wc -l ~/zdl-lang/README.md
-```
+### `os` Modülü (v0.2.0)
 
-**Beklenen:** `~1300` satır.
+| Fonksiyon | Açıklama |
+|-----------|----------|
+| `os.getcwd()` / `os.listdir(path)` | Çalışma dizini / dizin içeriği |
+| `os.mkdir(path)` / `os.remove(path)` / `os.rename(a, b)` | Dosya sistemi işlemleri |
+| `os.path.exists(p)` / `isfile(p)` / `isdir(p)` | Yol kontrolleri |
+| `os.path.join(a, b)` / `basename(p)` / `dirname(p)` | Yol yardımcıları |
+| `os.environ` | Ortam değişkenleri sözlüğü |
 
----
+### `sys` Modülü (v0.2.0)
 
-## 📦 Parça 6/7 — REPL + Örnek Programlar + Mimari
+| Üye | Açıklama |
+|-----|----------|
+| `sys.argv` | Komut satırı argümanları |
+| `sys.platform` / `sys.version` | Platform ve Python sürümü |
+| `sys.exit(code)` | Programı koduyla sonlandır |
 
-```bash
-cat >> ~/zdl-lang/README.md << 'MDEOF'
+### `json` Modülü (v0.2.0)
+
+| Fonksiyon | Açıklama |
+|-----------|----------|
+| `json.parse(text)` | JSON metnini ZDL değerine çevir |
+| `json.stringify(value)` | ZDL değerini JSON metnine çevir |
+
+`{` karakteri string interpolation başlattığı için JSON metinlerinde süslü
+parantezler kaçırılır: `json.parse('{{"x": 42}}')`.
+
+### Dosya Nesnesi (`open`)
+
+`open(path, mode)` bir dosya nesnesi döndürür: `.read()`, `.readline()`,
+`.readlines()`, `.write(s)`, `.close()`. `with` yoktur; `close()` elle çağrılır.
 
 ---
 
@@ -1258,7 +1385,7 @@ zdl
 ```
 
 ```
-ZDL 0.1.0 — ZeroDay Language
+ZDL 0.2.0 — ZeroDay Language
 Etkileşimli kabuk. Çıkış için .quit veya Ctrl+D
 
 >>> let x = 5
@@ -1476,11 +1603,16 @@ zdl-lang/
 │   ├── errors.py           # Hata sınıfları
 │   ├── repl.py             # Etkileşimli kabuk
 │   ├── cli.py              # Komut satırı arayüzü
+│   ├── stdlib.py           # open, os, sys, json (v0.2.0)
 │   └── __main__.py         # `python -m zdl` için
-├── examples/               # Örnek .zd dosyaları
+├── examples/               # Örnek .zd dosyaları (phase2–20, utils.zd)
+├── tests/                  # unittest regresyon paketi
 ├── main.py                 # Geriye dönük uyumluluk
 ├── pyproject.toml          # Paketleme
 ├── README.md
+├── DESIGN.md               # İlk tasarım notları
+├── PLAN.md                 # v0.2.0 geliştirme planı
+├── CHANGELOG.md            # Sürüm geçmişi
 ├── LICENSE
 └── .gitignore
 ```
@@ -1503,19 +1635,6 @@ print(x)               # → 5
 
 Her `Environment` bir `parent`'a sahiptir. `get` zincirleme arar,
 `set` mutable olanı bulana kadar yukarı çıkar.
-MDEOF
-
-wc -l ~/zdl-lang/README.md
-```
-
-**Beklenen:** `~1550` satır.
-
----
-
-## 📦 Parça 7/7 — Python Farkları + SSS + Roadmap + Katkı + Lisans
-
-```bash
-cat >> ~/zdl-lang/README.md << 'MDEOF'
 
 ---
 
@@ -1535,7 +1654,7 @@ cat >> ~/zdl-lang/README.md << 'MDEOF'
 | `x = 5` (mutable) | `let x = 5` (immutable) |
 | — | `var x = 5` (mutable) |
 | `range(5)` | `0..5` |
-| `import math` | `math.sqrt(...)` (direkt) |
+| `import math` | `math.sqrt(...)` (builtin) veya `import utils` |
 
 ### Davranış
 
@@ -1544,7 +1663,7 @@ cat >> ~/zdl-lang/README.md << 'MDEOF'
 | Yeniden tanımlama | Sessizce üzerine yazar | `RuntimeError: already defined` |
 | Immutable | Yok | `let` |
 | String interp | `f"..."` gerek | Prefix yok |
-| Modül | `import` | Builtin (math, random, time) |
+| Modül | `import` | Builtin (math, random, time, os, sys, json) + `.zd` modülleri |
 | Pipe | Yok | `\|>` |
 | Range | `range()` fonksiyonu | `..` / `..=` operatörü |
 | Hata sınıfı | `Exception` tabanlı | `ZdlThrowable` |
@@ -1576,18 +1695,19 @@ lst.append(4)          # OK — referans aynı, içerik değişti
 # lst = [4, 5, 6]      # ERROR — referansı değiştiremezsin
 ```
 
-### `import` neden yok?
+### `import` nasıl çalışır?
 
-v0.1.0'da **bilinçli olarak** yok. Sebep: `import` sistemi (sys.path,
-relative import, paket yapısı, döngüsel import) v0.1 kapsamına göre ağır.
-Bunun yerine `math`, `random`, `time` builtin olarak hazır.
-
-v0.2.0'da `import` gelecek.
+v0.2.0'dan itibaren `import utils`, `import utils as u`,
+`from utils import topla as add` ve `import pack.utils` desteklenir.
+Modüller çalıştırılan dosyanın dizininde veya geçerli dizinde `.zd`
+dosyası ya da `__init__.zd` paketi olarak aranır; önbelleğe alınır ve
+döngüsel import engellenir. `math`, `random`, `time`, `os`, `sys`, `json`
+ise builtin olarak hazırdır.
 
 ### Kalıtım var mı?
 
-v0.1.0'da **yok**. `class B(A):` sözdizimi parse edilmez. v0.2.0'da
-gelecek.
+**Evet (v0.2.0).** `class B(A):` ve `super()` desteklenir; çoklu kalıtım
+v0.3'e ertelendi.
 
 ### `ZdlRuntimeError` neden yakalanmıyor?
 
@@ -1619,7 +1739,7 @@ Evet! Bkz. [Katkı](#katkı).
 
 ## Roadmap
 
-### v0.1.0 (mevcut)
+### v0.1.0 (tamamlandı)
 
 - ✅ Lexer, parser, evaluator
 - ✅ `let` / `var` mutability
@@ -1642,22 +1762,19 @@ Evet! Bkz. [Katkı](#katkı).
 - ✅ REPL, CLI
 - ✅ `pyproject.toml`, `pip install -e .`
 
-### v0.2.0 (planlanan)
+### v0.2.0 (mevcut)
 
-- ⬜ `import` / modül sistemi
-- ⬜ Kalıtım (`class B(A):`)
-- ⬜ `super()`
-- ⬜ Class-level değişkenler
-- ⬜ `@staticmethod` / `@classmethod`
-- ⬜ Property getter/setter
-- ⬜ Dict comprehension
-- ⬜ Nested comprehension
-- ⬜ Slice assignment
-- ⬜ Multiple assignment (`a, b = 1, 2`)
-- ⬜ `assert` statement
-- ⬜ `os`, `sys`, `json` modülleri
-- ⬜ Dosya I/O
-- ⬜ Daha iyi hata mesajları
+- ✅ `import` / modül sistemi (`from`, `as`, paket, önbellek, döngü koruması)
+- ✅ Kalıtım (`class B(A):`) ve `super()`
+- ✅ Class-level değişkenler, `static fn`, `class fn`, `pub fn`
+- ✅ Property getter/setter
+- ✅ Dict comprehension ve nested comprehension
+- ✅ Slice assignment
+- ✅ Multiple assignment (`a, b = 1, 2`, destructuring)
+- ✅ `assert` statement
+- ✅ `os`, `sys`, `json` modülleri
+- ✅ Dosya I/O (`open`)
+- ✅ Daha iyi hata mesajları (kaynak satırı, işaretçi, yakın isim önerisi)
 
 ### v0.3.0 (fikir)
 
@@ -1666,7 +1783,7 @@ Evet! Bkz. [Katkı](#katkı).
 - ⬜ Decorators (`@foo`)
 - ⬜ Type hints
 - ⬜ Bytecode compilation
-- ⬜ Test framework
+- ⬜ ZDL için yerleşik test framework'ü (`tests/` altında Python `unittest` regresyon paketi mevcut)
 
 ### Uzun Vadeli
 
@@ -1696,7 +1813,10 @@ git clone <repo> zdl-lang
 cd zdl-lang
 pip install -e .
 
-# Değişiklik sonrası test
+# Değişiklik sonrası tüm testler (örnekler + birim testleri + README blokları)
+python -m unittest discover -s tests -v
+
+# Tek bir örnek
 python main.py examples/phase6.zd
 
 # Yeni özellik
@@ -1739,64 +1859,8 @@ MIT Lisansı — detaylar için `LICENSE` dosyasına bakın.
 
 <div align="center">
 
-**ZDL v0.1.0** — ZeroDay Language
+**ZDL v0.2.0** — ZeroDay Language
 
 _"Python kadar okunaklı, biraz daha dürüst, biraz daha güçlü."_
 
 </div>
-MDEOF
-
-wc -l ~/zdl-lang/README.md
-ls -lh ~/zdl-lang/README.md
-```
-
-**Beklenen:** `~1900-2000` satır, `~40-50 KB`.
-
----
-
-## 🚀 Doğrulama
-
-```bash
-cd ~/zdl-lang
-echo "=== Satır sayısı ==="
-wc -l README.md
-echo "=== Karakter ==="
-wc -m README.md
-echo "=== Boyut ==="
-ls -lh README.md
-echo "=== İlk 10 satır ==="
-head -10 README.md
-echo "=== Son 10 satır ==="
-tail -10 README.md
-```
-
-**Beklenen:** ~1900 satır, ~45 KB, başında kapak, sonunda teşekkür.
-
----
-
-## 📊 Her Parça Sonrası Kontrol
-
-| Parça | Sonrası Satır | Kontrol |
-|-------|---------------|---------|
-| 1 | ~140 | `wc -l` |
-| 2 | ~350 | `grep -c "###" README.md` → ~8 |
-| 3 | ~600 | `grep -c "```zdl" README.md` → ~30 |
-| 4 | ~950 | `grep -c "```zdl" README.md` → ~60 |
-| 5 | ~1300 | `grep -c "class " README.md` → ~10 |
-| 6 | ~1550 | `grep -c "###" README.md` → ~40 |
-| 7 | ~1900 | `tail -5 README.md` → kapak |
-
----
-
-## 🎯 Neden Bu Sefer Çalışacak?
-
-1. **Parçalar küçük** — her biri ~150 satır, heredoc buffer'ı taşmaz
-2. **Bash'tesin** — fish'in `<<` sorunu yok
-3. **Append (`>>`)** — bir parça takılsa bile diğerleri etkilenmez
-4. **Her parça sonrası `wc -l`** — nerede olduğunu görürsün
-
----
-
-Her parçayı sırayla yapıştır, aralarda `wc -l` çıktısını bana yaz. **Beklenen satır sayısı tutmazsa** hangi parçada takıldığını söyle, o parçayı daha da küçük dilimleyeyim.
-
-Sonra `exit` ile fish'e dön, `git add README.md && git commit -m "docs: comprehensive README"` ile tamamla. 🚀

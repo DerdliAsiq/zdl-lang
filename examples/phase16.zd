@@ -1,0 +1,17 @@
+# ---------- Faz 16: Property getter/setter ----------
+class Kutu:
+    fn __init__(self, genislik, yukseklik):
+        self.genislik = genislik
+        self.yukseklik = yukseklik
+    property alan:
+        get:
+            return self.genislik * self.yukseklik
+        set(deger):
+            let oran = deger / self.genislik
+            self.yukseklik = oran
+
+let k = Kutu(10, 5)
+print(k.alan)
+k.alan = 100
+print(k.yukseklik, k.alan)
+print("done")

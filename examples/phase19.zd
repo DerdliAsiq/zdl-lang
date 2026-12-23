@@ -1,0 +1,12 @@
+# ---------- Faz 19: Hata mesajları (çalışma zamanı örneği) ----------
+# Aşağıdaki satırların her biri tek başına çalıştırıldığında
+# kaynak satırı + işaretçi + Hint ile hata verir:
+#
+#   print(prit("hi"))        → Hint: did you mean 'print'?
+#   let x = "hello" + 5      → Hint: cannot add str and int
+#   print(1 / 0)             → Hint: division by zero is not allowed
+#
+# Bu dosya yalnızca geçerli kod içerir; hata yolları testlerle doğrulanır.
+let x = "hello"
+print("{x} + {str(5)}")
+print("done")

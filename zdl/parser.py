@@ -7,6 +7,7 @@ class Parser:
     def __init__(self, tokens):
         self.tokens = tokens
         self.pos = 0
+        self._in_interpolation = False
 
     def peek(self, offset=0):
         i = self.pos + offset
@@ -52,9 +53,15 @@ class Parser:
     def parse_stmt(self):
         tok = self.peek()
         if tok.type == TokenType.LET:
-            return self.parse_let()
+            return self.parse_let_or_var("let")
         if tok.type == TokenType.VAR:
-            return self.parse_var()
+            return self.parse_let_or_var("var")
+        if tok.type == TokenType.ASSERT:
+            return self.parse_assert()
+        if tok.type == TokenType.IMPORT:
+            return self.parse_import()
+        if tok.type == TokenType.FROM:
+            return self.parse_from_import()
         if tok.type == TokenType.FN and self.peek(1).type == TokenType.IDENT:
             return self.parse_fn_def()
         if tok.type == TokenType.RETURN:
@@ -81,6 +88,8 @@ class Parser:
             return self.parse_class()
         if tok.type == TokenType.DEL:
             return self.parse_del()
+        if tok.type == TokenType.IDENT and self._looks_like_multi_assign():
+            return self.parse_multi_assign()
         if tok.type == TokenType.IDENT and self.peek(1).type == TokenType.ASSIGN:
             return self.parse_assign()
         if (tok.type == TokenType.IDENT
@@ -103,6 +112,21 @@ class Parser:
                 return ast.AttrAssignStmt(
                     target=expr.target, name=expr.name,
                     value=value, line=assign_tok.line, col=assign_tok.col,
+                )
+            if isinstance(expr, (ast.TupleLit, ast.ListLit)):
+                targets = []
+                for e in expr.elements:
+                    if isinstance(e, ast.Ident):
+                        targets.append(ast.BindPattern(name=e.name,
+                                                       line=e.line, col=e.col))
+                    else:
+                        raise ZdlSyntaxError(
+                            "Invalid assignment target",
+                            assign_tok.line, assign_tok.col,
+                        )
+                return ast.MultiAssignStmt(
+                    targets=targets, value=value, kind="assign",
+                    line=assign_tok.line, col=assign_tok.col,
                 )
             raise ZdlSyntaxError(
                 "Invalid assignment target", assign_tok.line, assign_tok.col,
@@ -134,21 +158,104 @@ class Parser:
             )
         return ast.ExprStmt(expr=expr, line=tok.line, col=tok.col)
 
-    def parse_let(self):
-        tok = self.expect(TokenType.LET)
-        name_tok = self.expect(TokenType.IDENT)
-        self.expect(TokenType.ASSIGN)
-        value = self.parse_expr()
-        return ast.LetStmt(name=name_tok.value, value=value,
-                           line=tok.line, col=tok.col)
+    def _looks_like_multi_assign(self):
+        j = 1
+        while True:
+            t = self.peek(j)
+            if t.type == TokenType.ASSIGN:
+                return True
+            if t.type != TokenType.COMMA:
+                return False
+            j += 1
+            if self.peek(j).type in (TokenType.LPAREN, TokenType.LBRACKET):
+                depth = 1
+                j += 1
+                while depth > 0 and self.peek(j).type != TokenType.EOF:
+                    if self.peek(j).type in (TokenType.LPAREN, TokenType.LBRACKET):
+                        depth += 1
+                    elif self.peek(j).type in (TokenType.RPAREN, TokenType.RBRACKET):
+                        depth -= 1
+                    j += 1
+            else:
+                j += 1
 
-    def parse_var(self):
-        tok = self.expect(TokenType.VAR)
-        name_tok = self.expect(TokenType.IDENT)
+    def _parse_assign_targets(self):
+        targets = [self.parse_pattern()]
+        while self.match(TokenType.COMMA):
+            targets.append(self.parse_pattern())
+        return targets
+
+    def _parse_assign_rhs(self):
+        first = self.parse_expr()
+        if not self.check(TokenType.COMMA):
+            return first
+        elements = [first]
+        while self.match(TokenType.COMMA):
+            if (self.check(TokenType.NEWLINE) or self.check(TokenType.EOF)
+                    or self.check(TokenType.DEDENT)):
+                break
+            elements.append(self.parse_expr())
+        return ast.TupleLit(elements=elements, line=first.line, col=first.col)
+
+    def parse_let_or_var(self, kind):
+        tok = self.expect(TokenType.LET if kind == "let" else TokenType.VAR)
+        targets = self._parse_assign_targets()
         self.expect(TokenType.ASSIGN)
-        value = self.parse_expr()
-        return ast.VarStmt(name=name_tok.value, value=value,
-                           line=tok.line, col=tok.col)
+        value = self._parse_assign_rhs()
+        if len(targets) == 1 and isinstance(targets[0], ast.BindPattern):
+            stmt_cls = ast.LetStmt if kind == "let" else ast.VarStmt
+            return stmt_cls(name=targets[0].name, value=value,
+                            line=tok.line, col=tok.col)
+        return ast.MultiAssignStmt(targets=targets, value=value, kind=kind,
+                                   line=tok.line, col=tok.col)
+
+    def parse_multi_assign(self):
+        tok = self.peek()
+        targets = self._parse_assign_targets()
+        self.expect(TokenType.ASSIGN)
+        value = self._parse_assign_rhs()
+        return ast.MultiAssignStmt(targets=targets, value=value, kind="assign",
+                                   line=tok.line, col=tok.col)
+
+    def parse_assert(self):
+        tok = self.expect(TokenType.ASSERT)
+        cond = self.parse_expr()
+        message = None
+        if self.match(TokenType.COMMA):
+            message = self.parse_expr()
+        return ast.AssertStmt(cond=cond, message=message,
+                              line=tok.line, col=tok.col)
+
+    def _parse_module_path(self):
+        parts = [self.expect(TokenType.IDENT).value]
+        while self.match(TokenType.DOT):
+            parts.append(self.expect(TokenType.IDENT).value)
+        return ".".join(parts)
+
+    def parse_import(self):
+        tok = self.expect(TokenType.IMPORT)
+        path = self._parse_module_path()
+        alias = None
+        if self.match(TokenType.AS):
+            alias = self.expect(TokenType.IDENT).value
+        return ast.ImportStmt(module_path=path, alias=alias,
+                              line=tok.line, col=tok.col)
+
+    def parse_from_import(self):
+        tok = self.expect(TokenType.FROM)
+        path = self._parse_module_path()
+        self.expect(TokenType.IMPORT)
+        items = []
+        while True:
+            name = self.expect(TokenType.IDENT).value
+            alias = None
+            if self.match(TokenType.AS):
+                alias = self.expect(TokenType.IDENT).value
+            items.append((name, alias))
+            if not self.match(TokenType.COMMA):
+                break
+        return ast.FromImportStmt(module_path=path, items=items,
+                                  line=tok.line, col=tok.col)
 
     def parse_assign(self):
         name_tok = self.expect(TokenType.IDENT)
@@ -226,13 +333,15 @@ class Parser:
 
     def parse_for(self):
         tok = self.expect(TokenType.FOR)
-        var_tok = self.expect(TokenType.IDENT)
+        vars_ = [self.expect(TokenType.IDENT).value]
+        while self.match(TokenType.COMMA):
+            vars_.append(self.expect(TokenType.IDENT).value)
         self.expect(TokenType.IN)
         iterable = self.parse_expr()
         self.expect(TokenType.COLON)
         body = self.parse_block()
-        return ast.ForStmt(var=var_tok.value, iterable=iterable, body=body,
-                           line=tok.line, col=tok.col)
+        return ast.ForStmt(var=vars_[0], vars=vars_, iterable=iterable,
+                           body=body, line=tok.line, col=tok.col)
 
     def parse_params(self):
         params = []
@@ -510,7 +619,9 @@ class Parser:
             return ast.FloatLit(value=tok.value, line=tok.line, col=tok.col)
         if tok.type == TokenType.STRING:
             self.advance()
-            return self.parse_string_token(tok)
+            return self.parse_string_token(
+                tok, allow_interpolation=not self._in_interpolation,
+            )
         if tok.type == TokenType.TRUE:
             self.advance()
             return ast.BoolLit(value=True, line=tok.line, col=tok.col)
@@ -521,6 +632,11 @@ class Parser:
             self.advance()
             return ast.NoneLit(line=tok.line, col=tok.col)
         if tok.type == TokenType.IDENT:
+            if tok.value == "super" and self.peek(1).type == TokenType.LPAREN:
+                self.advance()
+                self.expect(TokenType.LPAREN)
+                self.expect(TokenType.RPAREN)
+                return ast.SuperExpr(line=tok.line, col=tok.col)
             self.advance()
             return ast.Ident(name=tok.value, line=tok.line, col=tok.col)
         if tok.type == TokenType.LPAREN:
@@ -550,6 +666,20 @@ class Parser:
             tok.line, tok.col,
         )
 
+    def _parse_comprehension_clauses(self):
+        generators = []
+        while self.match(TokenType.FOR):
+            vars_ = [self.expect(TokenType.IDENT).value]
+            while self.match(TokenType.COMMA):
+                vars_.append(self.expect(TokenType.IDENT).value)
+            self.expect(TokenType.IN)
+            iterable = self.parse_or()
+            generators.append((vars_[0] if len(vars_) == 1 else vars_, iterable))
+        cond = None
+        if self.match(TokenType.IF):
+            cond = self.parse_expr()
+        return generators, cond
+
     def parse_list_literal(self):
         tok = self.expect(TokenType.LBRACKET)
         if self.check(TokenType.RBRACKET):
@@ -558,17 +688,11 @@ class Parser:
 
         first = self.parse_expr()
         if self.check(TokenType.FOR):
-            self.advance()
-            var_tok = self.expect(TokenType.IDENT)
-            self.expect(TokenType.IN)
-            iterable = self.parse_or()
-            cond = None
-            if self.check(TokenType.IF):
-                self.advance()
-                cond = self.parse_expr()
+            generators, cond = self._parse_comprehension_clauses()
             self.expect(TokenType.RBRACKET)
-            return ast.ListComp(element=first, var=var_tok.value,
-                                iterable=iterable, cond=cond,
+            return ast.ListComp(element=first, var=generators[0][0],
+                                iterable=generators[0][1], cond=cond,
+                                generators=generators,
                                 line=tok.line, col=tok.col)
 
         elements = [first]
@@ -586,6 +710,11 @@ class Parser:
             key = self.parse_expr()
             self.expect(TokenType.COLON)
             val = self.parse_expr()
+            if self.check(TokenType.FOR):
+                generators, cond = self._parse_comprehension_clauses()
+                self.expect(TokenType.RBRACE)
+                return ast.DictComp(key=key, value=val, generators=generators,
+                                    cond=cond, line=tok.line, col=tok.col)
             entries.append((key, val))
             while self.match(TokenType.COMMA):
                 if self.check(TokenType.RBRACE):
@@ -627,56 +756,91 @@ class Parser:
                 i += 1
         return "".join(out)
 
-    def parse_string_token(self, tok):
+    def parse_string_token(self, tok, allow_interpolation=True):
         content = tok.value
-        if "{" not in content:
+        if not allow_interpolation or "{" not in content:
             return ast.StrLit(value=content, line=tok.line, col=tok.col)
         parts = []
+        buf = []
         i = 0
         n = len(content)
-        buf = []
+        in_expr = False
+        depth = 0
+        quote = None
+        expr_start = 0
+
         while i < n:
             ch = content[i]
-            if ch == "{":
-                if i + 1 < n and content[i + 1] == "{":
+            if not in_expr:
+                if ch == "{" and i + 1 < n and content[i + 1] == "{":
                     buf.append("{")
                     i += 2
                     continue
-                if buf:
-                    parts.append(ast.StrLit(value="".join(buf),
-                                            line=tok.line, col=tok.col))
-                    buf = []
-                depth = 1
-                j = i + 1
-                while j < n and depth > 0:
-                    if content[j] == "{":
-                        depth += 1
-                    elif content[j] == "}":
-                        depth -= 1
-                    j += 1
-                if depth != 0:
-                    raise ZdlSyntaxError(
-                        "Unclosed '{' in string", tok.line, tok.col,
-                    )
-                expr_src = self._unescape_for_expr(content[i + 1 : j - 1])
-                from .lexer import Lexer
-                sub_tokens = Lexer(expr_src).tokenize()
-                sub_parser = Parser(sub_tokens)
-                sub_parser.consume_newlines()
-                expr = sub_parser.parse_expr()
-                parts.append(expr)
-                i = j
-            elif ch == "}":
-                if i + 1 < n and content[i + 1] == "}":
+                if ch == "}" and i + 1 < n and content[i + 1] == "}":
                     buf.append("}")
                     i += 2
                     continue
-                raise ZdlSyntaxError(
-                    "Unmatched '}' in string", tok.line, tok.col,
-                )
-            else:
+                if ch == "{":
+                    if buf:
+                        parts.append(ast.StrLit(value="".join(buf),
+                                                line=tok.line, col=tok.col))
+                        buf = []
+                    in_expr = True
+                    depth = 1
+                    quote = None
+                    expr_start = i + 1
+                    i += 1
+                    continue
+                if ch == "}":
+                    raise ZdlSyntaxError(
+                        "Unmatched '}' in string", tok.line, tok.col,
+                    )
                 buf.append(ch)
                 i += 1
+                continue
+
+            # İçinde bulunulan interpolasyon ifadesi
+            if ch == "\\" and i + 1 < n:
+                nxt = content[i + 1]
+                if quote is None and nxt in ("'", '"'):
+                    quote = nxt
+                elif quote == nxt:
+                    quote = None
+                i += 2
+                continue
+            if quote is not None:
+                if ch == quote:
+                    quote = None
+                i += 1
+                continue
+            if ch in ("'", '"'):
+                quote = ch
+                i += 1
+                continue
+            if ch == "{":
+                depth += 1
+                i += 1
+                continue
+            if ch == "}":
+                depth -= 1
+                if depth == 0:
+                    expr_src = self._unescape_for_expr(content[expr_start:i])
+                    from .lexer import Lexer
+                    sub_tokens = Lexer(expr_src).tokenize()
+                    sub_parser = Parser(sub_tokens)
+                    sub_parser._in_interpolation = True
+                    sub_parser.consume_newlines()
+                    expr = sub_parser.parse_expr()
+                    parts.append(expr)
+                    in_expr = False
+                    i += 1
+                    continue
+                i += 1
+                continue
+            i += 1
+
+        if in_expr:
+            raise ZdlSyntaxError("Unclosed '{' in string", tok.line, tok.col)
         if buf:
             parts.append(ast.StrLit(value="".join(buf),
                                     line=tok.line, col=tok.col))
@@ -692,10 +856,79 @@ class Parser:
     def parse_class(self):
         tok = self.expect(TokenType.CLASS)
         name_tok = self.expect(TokenType.IDENT)
+        bases = []
+        if self.match(TokenType.LPAREN):
+            if not self.check(TokenType.RPAREN):
+                bases.append(self.expect(TokenType.IDENT).value)
+                while self.match(TokenType.COMMA):
+                    bases.append(self.expect(TokenType.IDENT).value)
+            self.expect(TokenType.RPAREN)
         self.expect(TokenType.COLON)
-        body = self.parse_block()
-        return ast.ClassDef(name=name_tok.value, body=body,
+        body = self.parse_class_block()
+        return ast.ClassDef(name=name_tok.value, bases=bases, body=body,
                             line=tok.line, col=tok.col)
+
+    def parse_class_block(self):
+        self.expect(TokenType.NEWLINE)
+        self.expect(TokenType.INDENT)
+        stmts = []
+        self.consume_newlines()
+        while not self.check(TokenType.DEDENT) and not self.check(TokenType.EOF):
+            stmts.append(self.parse_class_stmt())
+            self.consume_newlines()
+        self.expect(TokenType.DEDENT)
+        return stmts
+
+    def parse_class_stmt(self):
+        tok = self.peek()
+        self.match(TokenType.PUB)  # opsiyonel görünürlük (semantik yok)
+        if self.check(TokenType.STATIC) and self.peek(1).type == TokenType.FN:
+            self.advance()
+            fn = self.parse_fn_def()
+            fn.is_static = True
+            return fn
+        if self.check(TokenType.CLASS) and self.peek(1).type == TokenType.FN:
+            self.advance()
+            fn = self.parse_fn_def()
+            fn.is_classmethod = True
+            return fn
+        if self.check(TokenType.PROPERTY):
+            return self.parse_property()
+        return self.parse_stmt()
+
+    def parse_property(self):
+        tok = self.expect(TokenType.PROPERTY)
+        name_tok = self.expect(TokenType.IDENT)
+        self.expect(TokenType.COLON)
+        self.expect(TokenType.NEWLINE)
+        self.expect(TokenType.INDENT)
+        getter = None
+        setter = None
+        setter_params = []
+        self.consume_newlines()
+        while not self.check(TokenType.DEDENT) and not self.check(TokenType.EOF):
+            cur = self.peek()
+            if cur.type == TokenType.IDENT and cur.value == "get" and self.peek(1).type == TokenType.COLON:
+                self.advance()
+                self.advance()
+                getter = self.parse_block()
+            elif cur.type == TokenType.IDENT and cur.value == "set" and self.peek(1).type == TokenType.LPAREN:
+                self.advance()
+                self.expect(TokenType.LPAREN)
+                setter_params = self.parse_params()
+                self.expect(TokenType.RPAREN)
+                self.expect(TokenType.COLON)
+                setter = self.parse_block()
+            else:
+                raise ZdlSyntaxError(
+                    "Expected 'get:' or 'set(...):' in property",
+                    cur.line, cur.col,
+                )
+            self.consume_newlines()
+        self.expect(TokenType.DEDENT)
+        return ast.PropertyDef(name=name_tok.value, getter=getter,
+                               setter=setter, setter_params=setter_params,
+                               line=tok.line, col=tok.col)
 
     def parse_try(self):
         tok = self.expect(TokenType.TRY)

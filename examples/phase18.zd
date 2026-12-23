@@ -1,0 +1,25 @@
+# ---------- Faz 18: Dosya I/O + os/sys/json ----------
+let yol = os.path.join(os.getcwd(), "_zdl_demo.txt")
+
+let f = open(yol, "w")
+f.write("Merhaba ZDL\n")
+f.write("İkinci satır\n")
+f.close()
+
+let f2 = open(yol, "r")
+print(f2.readline().strip())
+print(f2.read().strip())
+f2.close()
+
+let f3 = open(yol, "r")
+print(f3.readlines())
+f3.close()
+
+print(os.path.exists(yol), os.path.basename(yol))
+os.remove(yol)
+print(os.path.exists(yol))
+
+print(json.stringify({"a": [1, true, none]}))
+print(json.parse('{{"x": 42}}')["x"])
+print(sys.platform, len(sys.argv) > 0)
+print("done")
