@@ -1,0 +1,12 @@
+let x = 5          # immutable
+var y = 10         # mutable
+
+fn add(a, b):
+    return a + b
+
+let result = [1, 2, 3, 4]
+    |> filter(fn(n): n > 2)
+    |> map(fn(n): n * 2)
+
+for i in 0..5:
+    print(i)

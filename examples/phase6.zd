@@ -1,0 +1,85 @@
+# Basic class
+class Point:
+    fn __init__(self, x, y):
+        self.x = x
+        self.y = y
+    fn sum(self):
+        return self.x + self.y
+
+let p = Point(3, 4)
+print("p.x = {p.x}")
+print("p.y = {p.y}")
+print("p.sum() = {p.sum()}")
+
+# No __init__
+class Empty:
+    fn hello(self):
+        return "hi"
+
+let e = Empty()
+print(e.hello())
+
+# Mutable state
+class Counter:
+    fn __init__(self):
+        self.count = 0
+    fn inc(self):
+        self.count = self.count + 1
+        return self.count
+    fn get(self):
+        return self.count
+
+let c = Counter()
+print("inc: {c.inc()}")
+print("inc: {c.inc()}")
+print("get: {c.get()}")
+
+# Independent instances
+let c1 = Counter()
+let c2 = Counter()
+c1.inc()
+c1.inc()
+c2.inc()
+print("c1={c1.get()} c2={c2.get()}")
+
+# Method chaining
+class Builder:
+    fn __init__(self):
+        self.parts = []
+    fn add(self, s):
+        self.parts = self.parts + [s]
+        return self
+    fn build(self):
+        return "-".join(self.parts)
+
+let b = Builder()
+let result = b.add("a").add("b").add("c").build()
+print("built: {result}")
+
+# Attribute read + write
+class Box:
+    fn __init__(self, v):
+        self.value = v
+
+let bx = Box(10)
+print("before: {bx.value}")
+bx.value = 42
+print("after: {bx.value}")
+
+# Custom __str__
+class Person:
+    fn __init__(self, name):
+        self.name = name
+    fn __str__(self):
+        return "Person({self.name})"
+
+let ali = Person("Ali")
+print(ali)
+print("intro: {ali}")
+
+# Method as value
+let f = c1.inc
+print("f() = {f()}")
+print("f() = {f()}")
+
+print("done")

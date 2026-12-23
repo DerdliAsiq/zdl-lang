@@ -1,0 +1,109 @@
+# literal
+match 5:
+    case 0:
+        print("zero")
+    case 5:
+        print("five")
+    case _:
+        print("other")
+
+# range
+match 3:
+    case 0:
+        print("zero")
+    case 1..10:
+        print("small")
+    case _:
+        print("big")
+
+# binding + destructure
+match [1, 2, 3]:
+    case [a, b, c]:
+        print("triple: {a}, {b}, {c}")
+    case [a, b]:
+        print("pair: {a}, {b}")
+
+# rest
+match [1, 2, 3, 4, 5]:
+    case [first, *rest]:
+        print("first={first}, rest={rest}")
+
+# or pattern
+match 7:
+    case 1 | 2 | 3:
+        print("one to three")
+    case 4 | 5 | 6:
+        print("four to six")
+    case _:
+        print("other")
+
+# guard
+match 15:
+    case x if x > 10:
+        print("big: {x}")
+    case x:
+        print("small: {x}")
+
+# dict destructure
+match {"name": "Ali", "age": 25}:
+    case {"name": n, "age": a}:
+        print("{n} is {a}")
+
+# nested
+match [1, [2, 3]]:
+    case [a, [b, c]]:
+        print("a={a}, b={b}, c={c}")
+
+# wildcard
+match "hello":
+    case _:
+        print("anything")
+
+# match in function with return
+fn classify(n):
+    match n:
+        case 0:
+            return "zero"
+        case 1..10:
+            return "small"
+        case _:
+            return "big"
+
+print(classify(0))
+print(classify(5))
+print(classify(100))
+
+# inclusive vs exclusive
+match 10:
+    case 1..10:
+        print("exclusive matched")
+    case 1..=10:
+        print("inclusive matched")
+
+# empty list
+match []:
+    case []:
+        print("empty")
+
+# or + binding fallback
+match 5:
+    case 1 | 2:
+        print("small")
+    case x:
+        print("got {x}")
+
+# realistic usage: describe weather
+fn describe_weather(t):
+    match t:
+        case 0..15:
+            print("cold")
+        case 15..=25:
+            print("nice")
+        case _:
+            print("hot")
+
+describe_weather(5)
+describe_weather(20)
+describe_weather(35)
+
+print("done")

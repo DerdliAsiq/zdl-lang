@@ -1,0 +1,62 @@
+# ---------- math ----------
+print("pi = {math.pi}")
+print("e = {math.e}")
+print("sqrt(16) = {math.sqrt(16)}")
+print("sqrt(2) = {math.sqrt(2)}")
+print("pow(2, 10) = {math.pow(2, 10)}")
+print("abs(-5) = {math.abs(-5)}")
+print("floor(3.7) = {math.floor(3.7)}")
+print("ceil(3.2) = {math.ceil(3.2)}")
+print("round(3.7) = {math.round(3.7)}")
+print("sin(0) = {math.sin(0)}")
+print("cos(0) = {math.cos(0)}")
+print("log(e) = {math.log(math.e)}")
+print("log10(100) = {math.log10(100)}")
+print("log2(8) = {math.log2(8)}")
+print("exp(1) = {math.exp(1)}")
+print("gcd(12, 18) = {math.gcd(12, 18)}")
+
+# ---------- random ----------
+print("random() in [0,1): {random.random() >= 0 and random.random() < 1}")
+print("randint(1,10) in range: {1 <= random.randint(1, 10) <= 10}")
+let choices = ["a", "b", "c"]
+let pick = random.choice(choices)
+print("choice from {choices}: {pick}")
+
+random.seed(42)
+let r1 = random.randint(1, 100)
+random.seed(42)
+let r2 = random.randint(1, 100)
+print("seeded equal: {r1 == r2}")
+
+var deck = [1, 2, 3, 4, 5]
+random.shuffle(deck)
+print("shuffled len: {len(deck)}")
+print("shuffled has 5: {5 in deck}")
+
+# ---------- time ----------
+let t1 = time.now()
+print("time.now() > 0: {t1 > 0}")
+time.sleep(0.05)
+let t2 = time.now()
+print("slept at least 0.05: {t2 - t1 >= 0.05}")
+
+let p1 = time.perf()
+var acc = 0
+for i in 0..1000:
+    acc += i
+let p2 = time.perf()
+print("perf measured: {p2 - p1 >= 0}")
+print("acc = {acc}")
+
+# ---------- Throw/catch with module context ----------
+try:
+    throw ValueError("missing attr")
+catch ValueError as e:
+    print("caught: {e}")
+
+# ---------- Pipe + math ----------
+let roots = [1, 4, 9, 16, 25] |> map(fn(n): math.sqrt(n))
+print("roots = {roots}")
+
+print("done")

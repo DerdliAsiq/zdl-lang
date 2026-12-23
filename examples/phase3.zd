@@ -1,0 +1,78 @@
+# ---------- Recursion ----------
+fn factorial(n):
+    if n <= 1:
+        return 1
+    return n * factorial(n - 1)
+
+print("5! = {factorial(5)}")
+print("10! = {factorial(10)}")
+
+fn fib(n):
+    if n <= 1:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+print("fib(10) = {fib(10)}")
+
+# ---------- Closures ----------
+fn make_counter():
+    var count = 0
+    fn inc():
+        count = count + 1
+        return count
+    return inc
+
+let c = make_counter()
+print("counter: {c()}, {c()}, {c()}")
+
+fn make_adder(n):
+    fn add(x):
+        return n + x
+    return add
+
+let add5 = make_adder(5)
+let add10 = make_adder(10)
+print("add5(3) = {add5(3)}")
+print("add10(3) = {add10(3)}")
+
+# ---------- Higher-order ----------
+let nums = [1, 2, 3, 4, 5]
+print("map: {map(nums, fn(n): n * 2)}")
+print("filter: {filter(nums, fn(n): n > 2)}")
+print("reduce: {reduce(nums, fn(a, b): a + b, 0)}")
+print("sum: {sum(nums)}")
+
+# ---------- Pipe + higher-order ----------
+let piped = [1, 2, 3, 4, 5]
+    |> filter(fn(n): n > 2)
+    |> map(fn(n): n * 10)
+print("piped: {piped}")
+
+# ---------- Indexing ----------
+let items = ["alpha", "beta", "gamma"]
+print("items[0] = {items[0]}")
+print("items[2] = {items[2]}")
+print("items[-1] = {items[-1]}")
+
+let word = "hello"
+print("word[0] = {word[0]}")
+print("word[-1] = {word[-1]}")
+
+# ---------- Lambda compose ----------
+let compose = fn(f, g): fn(x): f(g(x))
+let add_one = fn(n): n + 1
+let double = fn(n): n * 2
+let add_then_double = compose(double, add_one)
+print("compose(double, add_one)(5) = {add_then_double(5)}")
+
+# ---------- range builtin ----------
+for i in range(3):
+    print("range i = {i}")
+print("sum(range(10)) = {sum(range(10))}")
+
+# ---------- function passed to fn ----------
+fn apply_twice(f, x):
+    return f(f(x))
+
+let square = fn(n): n * n
+print("apply_twice(square, 3) = {apply_twice(square, 3)}")

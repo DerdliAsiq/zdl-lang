@@ -1,0 +1,105 @@
+# 1. Augmented assignment
+var n = 10
+n += 5
+n -= 3
+n *= 2
+n /= 4
+n **= 2
+print("n = {n}")
+
+var m = 100
+m %= 7
+print("m = {m}")
+
+var lst = [1, 2, 3]
+lst[0] += 10
+lst[1] *= 5
+print("lst = {lst}")
+
+var d = {"a": 1, "b": 2}
+d["a"] += 100
+print("d = {d}")
+
+class Counter:
+    fn __init__(self):
+        self.n = 0
+let c = Counter()
+c.n += 5
+c.n += 3
+print("c.n = {c.n}")
+
+# 2. Membership
+print("1 in [1,2,3] = {1 in [1, 2, 3]}")
+print("5 in [1,2,3] = {5 in [1, 2, 3]}")
+print("5 not in [1,2,3] = {5 not in [1, 2, 3]}")
+print("'ell' in 'hello' = {'ell' in 'hello'}")
+print("'x' not in 'hello' = {'x' not in 'hello'}")
+print("'a' in dict = {'a' in {'a': 1}}")
+print("3 in (1,2,3) = {3 in (1, 2, 3)}")
+print("5 in 0..10 = {5 in 0..10}")
+print("15 in 0..10 = {15 in 0..10}")
+
+# 3. Tuple
+let t = (1, 2, 3)
+print("t = {t}")
+print("t[0] = {t[0]}")
+print("t[-1] = {t[-1]}")
+print("len(t) = {len(t)}")
+print("empty = {()}")
+print("single = {(42,)}")
+print("paren = {(42)}")
+let t1 = (1, 2)
+let t2 = (3, 4)
+print("concat = {t1 + t2}")
+for x in (10, 20, 30):
+    print("x = {x}")
+
+# 4. Del
+var a = 1
+del a
+var x1 = 10
+var x2 = 20
+var x3 = 30
+del x1, x2, x3
+var lst2 = [10, 20, 30, 40]
+del lst2[1]
+print("lst2 = {lst2}")
+var d2 = {"x": 1, "y": 2, "z": 3}
+del d2["y"]
+print("d2 = {d2}")
+
+class Box:
+    fn __init__(self):
+        self.v = 42
+let bx = Box()
+print("bx.v = {bx.v}")
+del bx.v
+
+# 5. Slicing
+let s = "hello world"
+print("s[0:5] = {s[0:5]}")
+print("s[:5] = {s[:5]}")
+print("s[6:] = {s[6:]}")
+print("s[-5:] = {s[-5:]}")
+print("s[::-1] = {s[::-1]}")
+print("s[::2] = {s[::2]}")
+print("s[1:8:2] = {s[1:8:2]}")
+let nums = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+print("nums[2:5] = {nums[2:5]}")
+print("nums[:3] = {nums[:3]}")
+print("nums[-3:] = {nums[-3:]}")
+print("nums[::-1] = {nums[::-1]}")
+print("nums[::2] = {nums[::2]}")
+
+# 6. Chained comparison
+let x = 5
+print("0 < x < 10 = {0 < x < 10}")
+print("0 < x < 3 = {0 < x < 3}")
+print("1 < 2 < 3 < 4 < 5 = {1 < 2 < 3 < 4 < 5}")
+print("1 <= 5 <= 10 = {1 <= 5 <= 10}")
+print("1 <= 10 <= 5 = {1 <= 10 <= 5}")
+print("1 == 1 == 1 = {1 == 1 == 1}")
+print("1 != 2 != 3 = {1 != 2 != 3}")
+print("1 != 1 != 2 = {1 != 1 != 2}")
+
+print("done")

@@ -1,0 +1,84 @@
+# 1. Basic throw + catch
+try:
+    throw ValueError("bad value")
+catch ValueError as e:
+    print("1 caught: {e}")
+
+# 2. Finally runs
+try:
+    print("2 try")
+catch:
+    print("2 catch")
+finally:
+    print("2 finally")
+
+# 3. Throw in function, bubbles up
+fn divide(a, b):
+    if b == 0:
+        throw ZeroDivisionError("cannot divide by zero")
+    return a / b
+
+try:
+    let r = divide(10, 0)
+    print("3 result: {r}")
+catch ZeroDivisionError as e:
+    print("3 caught: {e}")
+
+# 4. Bare catch catches anything
+try:
+    throw RuntimeError("oops")
+catch:
+    print("4 caught anything")
+
+# 5. Type mismatch re-raises to outer
+try:
+    try:
+        throw ValueError("inner")
+    catch TypeError:
+        print("5 wrong")
+catch:
+    print("5 outer caught")
+
+# 6. Finally runs even after catch
+try:
+    throw ValueError("msg")
+catch ValueError as e:
+    print("6 caught: {e}")
+finally:
+    print("6 finally")
+
+# 7. Nested try — rethrow
+try:
+    try:
+        throw ValueError("deep")
+    catch ValueError as e:
+        print("7 inner: {e}")
+        throw RuntimeError("rethrow")
+catch RuntimeError as e:
+    print("7 outer: {e}")
+
+# 8. Throw from function
+fn risky(x):
+    if x < 0:
+        throw ValueError("negative")
+    return x * 2
+
+try:
+    let res = risky(-1)
+    print("8 result: {res}")
+catch ValueError as e:
+    print("8 caught: {e}")
+
+# 9. No error — finally still runs
+try:
+    print("9 ok")
+finally:
+    print("9 cleanup")
+
+# 10. Error without message
+try:
+    throw ValueError()
+catch ValueError as e:
+    print("10 caught empty: '{e}'")
+
+print("done")

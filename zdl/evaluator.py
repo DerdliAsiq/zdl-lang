@@ -1,0 +1,1139 @@
+from . import ast_nodes as ast
+from .errors import ZdlRuntimeError, ReturnSignal, BreakSignal, ContinueSignal, ZdlThrowable
+
+
+class Range:
+    def __init__(self, start, stop, inclusive=False, step=1):
+        self.start = start
+        self.stop = stop
+        self.inclusive = inclusive
+        self.step = step
+
+    def __iter__(self):
+        stop = self.stop + (1 if self.inclusive else 0)
+        return iter(range(self.start, stop, self.step))
+
+    def __len__(self):
+        stop = self.stop + (1 if self.inclusive else 0)
+        return len(range(self.start, stop, self.step))
+
+    def __getitem__(self, idx):
+        return list(self)[idx]
+
+    def __repr__(self):
+        op = "..=" if self.inclusive else ".."
+        return f"{self.start}{op}{self.stop}"
+
+
+class Environment:
+    def __init__(self, parent=None):
+        self.parent = parent
+        self.values = {}
+
+    def define(self, name, value, mutable):
+        if name in self.values:
+            raise ZdlRuntimeError(f"'{name}' is already defined")
+        self.values[name] = [value, mutable]
+
+    def get(self, name, line=None, col=None):
+        if name in self.values:
+            return self.values[name][0]
+        if self.parent:
+            return self.parent.get(name, line, col)
+        raise ZdlRuntimeError(f"'{name}' is not defined", line, col)
+
+    def set(self, name, value, line=None, col=None):
+        if name in self.values:
+            if not self.values[name][1]:
+                raise ZdlRuntimeError(
+                    f"Cannot assign to immutable '{name}'", line, col,
+                )
+            self.values[name][0] = value
+            return
+        if self.parent:
+            self.parent.set(name, value, line, col)
+            return
+        raise ZdlRuntimeError(f"'{name}' is not defined", line, col)
+
+    def delete(self, name, line=None, col=None):
+        if name in self.values:
+            if not self.values[name][1]:
+                raise ZdlRuntimeError(
+                    f"Cannot delete immutable '{name}'", line, col,
+                )
+            del self.values[name]
+            return
+        if self.parent:
+            self.parent.delete(name, line, col)
+            return
+        raise ZdlRuntimeError(f"'{name}' is not defined", line, col)
+
+
+class Function:
+    def __init__(self, name, params, body, closure):
+        self.name = name
+        self.params = params
+        self.body = body
+        self.closure = closure
+
+    def __repr__(self):
+        return f"<fn {self.name or '<lambda>'}()>"
+
+
+class BuiltinFunction:
+    def __init__(self, name, fn):
+        self.name = name
+        self.fn = fn
+
+    def __repr__(self):
+        return f"<builtin {self.name}>"
+
+
+class BoundMethod:
+    def __init__(self, target, name, fn):
+        self.target = target
+        self.name = name
+        self.fn = fn
+
+    def __repr__(self):
+        return f"<method {self.name}>"
+
+class ErrorClass:
+    def __init__(self, name):
+        self.name = name
+
+    def __repr__(self):
+        return f"<error class {self.name}>"
+
+
+class Class:
+    def __init__(self, name, body, closure):
+        self.name = name
+        self.closure = closure
+        self.methods = {}
+        for stmt in body:
+            if isinstance(stmt, ast.FnDef):
+                fn = Function(stmt.name, stmt.params, stmt.body, closure)
+                self.methods[stmt.name] = fn
+            else:
+                raise ZdlRuntimeError(
+                    f"Only methods allowed in class body, got {type(stmt).__name__}"
+                )
+
+    def __repr__(self):
+        return f"<class {self.name}>"
+
+
+class Instance:
+    def __init__(self, cls):
+        self.cls = cls
+        self.attrs = {}
+
+    def __repr__(self):
+        return f"<{self.cls.name} object>"
+
+
+class Module:
+    def __init__(self, name):
+        self.name = name
+        self.attrs = {}
+
+    def __repr__(self):
+        return f"<module {self.name}>"
+
+
+# ---------- method tables ----------
+
+def _list_append(lst, args):
+    if len(args) != 1:
+        raise ZdlRuntimeError("list.append() takes 1 argument")
+    lst.append(args[0]); return None
+
+def _list_pop(lst, args):
+    if len(args) == 0:
+        return lst.pop()
+    if len(args) == 1:
+        return lst.pop(args[0])
+    raise ZdlRuntimeError("list.pop() takes 0 or 1 argument")
+
+def _list_insert(lst, args):
+    if len(args) != 2:
+        raise ZdlRuntimeError("list.insert() takes 2 arguments")
+    lst.insert(args[0], args[1]); return None
+
+def _list_remove(lst, args):
+    if len(args) != 1:
+        raise ZdlRuntimeError("list.remove() takes 1 argument")
+    lst.remove(args[0]); return None
+
+def _list_index(lst, args):
+    if len(args) != 1:
+        raise ZdlRuntimeError("list.index() takes 1 argument")
+    return lst.index(args[0])
+
+def _list_clear(lst, args):
+    lst.clear(); return None
+
+def _list_copy(lst, args):
+    return list(lst)
+
+def _list_sort(lst, args):
+    lst.sort(); return None
+
+def _list_reverse(lst, args):
+    lst.reverse(); return None
+
+def _str_upper(s, args):
+    return s.upper()
+
+def _str_lower(s, args):
+    return s.lower()
+
+def _str_strip(s, args):
+    return s.strip()
+
+def _str_split(s, args):
+    if len(args) == 0:
+        return s.split()
+    if len(args) == 1:
+        return s.split(args[0])
+    raise ZdlRuntimeError("str.split() takes 0 or 1 argument")
+
+def _str_join(s, args):
+    if len(args) != 1:
+        raise ZdlRuntimeError("str.join() takes 1 argument")
+    return s.join([str(x) for x in args[0]])
+
+def _str_replace(s, args):
+    if len(args) != 2:
+        raise ZdlRuntimeError("str.replace() takes 2 arguments")
+    return s.replace(args[0], args[1])
+
+def _str_startswith(s, args):
+    if len(args) != 1:
+        raise ZdlRuntimeError("str.startswith() takes 1 argument")
+    return s.startswith(args[0])
+
+def _str_endswith(s, args):
+    if len(args) != 1:
+        raise ZdlRuntimeError("str.endswith() takes 1 argument")
+    return s.endswith(args[0])
+
+def _str_find(s, args):
+    if len(args) != 1:
+        raise ZdlRuntimeError("str.find() takes 1 argument")
+    return s.find(args[0])
+
+def _str_contains(s, args):
+    if len(args) != 1:
+        raise ZdlRuntimeError("str.contains() takes 1 argument")
+    return args[0] in s
+
+def _str_format(s, args):
+    return s.format(*args)
+
+def _str_count(s, args):
+    if len(args) != 1:
+        raise ZdlRuntimeError("str.count() takes 1 argument")
+    return s.count(args[0])
+
+def _str_isdigit(s, args):
+    return s.isdigit()
+
+def _str_isalpha(s, args):
+    return s.isalpha()
+
+def _dict_keys(d, args):
+    return list(d.keys())
+
+def _dict_values(d, args):
+    return list(d.values())
+
+def _dict_items(d, args):
+    return [[k, v] for k, v in d.items()]
+
+def _dict_get(d, args):
+    if len(args) == 1:
+        return d.get(args[0])
+    if len(args) == 2:
+        return d.get(args[0], args[1])
+    raise ZdlRuntimeError("dict.get() takes 1 or 2 arguments")
+
+def _dict_pop(d, args):
+    if len(args) == 1:
+        return d.pop(args[0])
+    if len(args) == 2:
+        return d.pop(args[0], args[1])
+    raise ZdlRuntimeError("dict.pop() takes 1 or 2 arguments")
+
+def _dict_update(d, args):
+    if len(args) != 1:
+        raise ZdlRuntimeError("dict.update() takes 1 argument")
+    d.update(args[0]); return None
+
+def _dict_clear(d, args):
+    d.clear(); return None
+
+def _dict_copy(d, args):
+    return dict(d)
+
+
+LIST_METHODS = {
+    "append": _list_append, "pop": _list_pop, "insert": _list_insert,
+    "remove": _list_remove, "index": _list_index, "clear": _list_clear,
+    "copy": _list_copy, "sort": _list_sort, "reverse": _list_reverse,
+}
+
+STR_METHODS = {
+    "upper": _str_upper, "lower": _str_lower, "strip": _str_strip,
+    "split": _str_split, "join": _str_join, "replace": _str_replace,
+    "startswith": _str_startswith, "endswith": _str_endswith,
+    "find": _str_find, "contains": _str_contains, "format": _str_format,
+    "count": _str_count, "isdigit": _str_isdigit, "isalpha": _str_isalpha,
+}
+
+DICT_METHODS = {
+    "keys": _dict_keys, "values": _dict_values, "items": _dict_items,
+    "get": _dict_get, "pop": _dict_pop, "update": _dict_update,
+    "clear": _dict_clear, "copy": _dict_copy,
+}
+
+
+class Evaluator:
+    def __init__(self):
+        self.global_env = Environment()
+        self._install_builtins()
+
+    def _install_builtins(self):
+        b = self.global_env
+        b.define("print", BuiltinFunction("print", self._builtin_print), False)
+        b.define("len", BuiltinFunction("len", self._builtin_len), False)
+        b.define("str", BuiltinFunction("str", self._builtin_str), False)
+        b.define("int", BuiltinFunction("int", self._builtin_int), False)
+        b.define("float", BuiltinFunction("float", self._builtin_float), False)
+        b.define("bool", BuiltinFunction("bool", self._builtin_bool), False)
+        b.define("map", BuiltinFunction("map", self._builtin_map), False)
+        b.define("filter", BuiltinFunction("filter", self._builtin_filter), False)
+        b.define("reduce", BuiltinFunction("reduce", self._builtin_reduce), False)
+        b.define("range", BuiltinFunction("range", self._builtin_range), False)
+        b.define("sum", BuiltinFunction("sum", self._builtin_sum), False)
+        b.define("sorted", BuiltinFunction("sorted", self._builtin_sorted), False)
+        b.define("reversed", BuiltinFunction("reversed", self._builtin_reversed), False)
+        b.define("enumerate", BuiltinFunction("enumerate", self._builtin_enumerate), False)
+        b.define("zip", BuiltinFunction("zip", self._builtin_zip), False)
+        b.define("any", BuiltinFunction("any", self._builtin_any), False)
+        b.define("all", BuiltinFunction("all", self._builtin_all), False)
+        for err_name in ("ValueError", "TypeError", "RuntimeError",
+                         "KeyError", "IndexError", "ZeroDivisionError",
+                         "RangeError", "AssertionError"):
+            b.define(err_name, ErrorClass(err_name), False)
+        self._install_modules()
+
+    def _builtin_print(self, args):
+        print(*(self._to_string(a) for a in args)); return None
+
+    def _builtin_len(self, args):
+        if len(args) != 1:
+            raise ZdlRuntimeError("len() takes 1 argument")
+        return len(args[0])
+
+    def _builtin_str(self, args):
+        if len(args) != 1:
+            raise ZdlRuntimeError("str() takes 1 argument")
+        return self._to_string(args[0])
+
+    def _builtin_int(self, args):
+        if len(args) != 1:
+            raise ZdlRuntimeError("int() takes 1 argument")
+        return int(args[0])
+
+    def _builtin_float(self, args):
+        if len(args) != 1:
+            raise ZdlRuntimeError("float() takes 1 argument")
+        return float(args[0])
+
+    def _builtin_bool(self, args):
+        if len(args) != 1:
+            raise ZdlRuntimeError("bool() takes 1 argument")
+        return self._truthy(args[0])
+
+    def _builtin_sum(self, args):
+        if len(args) != 1:
+            raise ZdlRuntimeError("sum() takes 1 argument")
+        try:
+            return sum(args[0])
+        except TypeError:
+            raise ZdlRuntimeError("sum() needs an iterable of numbers")
+
+    def _builtin_sorted(self, args):
+        if len(args) != 1:
+            raise ZdlRuntimeError("sorted() takes 1 argument")
+        return sorted(args[0])
+
+    def _builtin_reversed(self, args):
+        if len(args) != 1:
+            raise ZdlRuntimeError("reversed() takes 1 argument")
+        return list(reversed(list(args[0])))
+
+    def _builtin_enumerate(self, args):
+        if len(args) != 1:
+            raise ZdlRuntimeError("enumerate() takes 1 argument")
+        return [[i, v] for i, v in enumerate(args[0])]
+
+    def _builtin_zip(self, args):
+        if len(args) < 2:
+            raise ZdlRuntimeError("zip() takes at least 2 arguments")
+        return [list(t) for t in zip(*args)]
+
+    def _builtin_any(self, args):
+        if len(args) != 1:
+            raise ZdlRuntimeError("any() takes 1 argument")
+        return any(self._truthy(x) for x in args[0])
+
+    def _builtin_all(self, args):
+        if len(args) != 1:
+            raise ZdlRuntimeError("all() takes 1 argument")
+        return all(self._truthy(x) for x in args[0])
+
+    def _install_modules(self):
+        import math as _math
+        import random as _random
+        import time as _time
+
+        b = self.global_env
+
+        m = Module("math")
+        m.attrs["pi"] = _math.pi
+        m.attrs["e"] = _math.e
+        m.attrs["tau"] = _math.tau
+        m.attrs["inf"] = _math.inf
+        m.attrs["sqrt"] = BuiltinFunction("sqrt", lambda a: _math.sqrt(*a))
+        m.attrs["pow"] = BuiltinFunction("pow", lambda a: _math.pow(*a))
+        m.attrs["abs"] = BuiltinFunction("abs", lambda a: abs(*a))
+        m.attrs["floor"] = BuiltinFunction("floor", lambda a: _math.floor(*a))
+        m.attrs["ceil"] = BuiltinFunction("ceil", lambda a: _math.ceil(*a))
+        m.attrs["round"] = BuiltinFunction("round", lambda a: round(*a))
+        m.attrs["sin"] = BuiltinFunction("sin", lambda a: _math.sin(*a))
+        m.attrs["cos"] = BuiltinFunction("cos", lambda a: _math.cos(*a))
+        m.attrs["tan"] = BuiltinFunction("tan", lambda a: _math.tan(*a))
+        m.attrs["atan2"] = BuiltinFunction("atan2", lambda a: _math.atan2(*a))
+        m.attrs["log"] = BuiltinFunction("log", lambda a: _math.log(*a))
+        m.attrs["log2"] = BuiltinFunction("log2", lambda a: _math.log2(*a))
+        m.attrs["log10"] = BuiltinFunction("log10", lambda a: _math.log10(*a))
+        m.attrs["exp"] = BuiltinFunction("exp", lambda a: _math.exp(*a))
+        m.attrs["gcd"] = BuiltinFunction("gcd", lambda a: _math.gcd(*a))
+        m.attrs["degrees"] = BuiltinFunction("degrees", lambda a: _math.degrees(*a))
+        m.attrs["radians"] = BuiltinFunction("radians", lambda a: _math.radians(*a))
+        m.attrs["isnan"] = BuiltinFunction("isnan", lambda a: _math.isnan(*a))
+        m.attrs["isinf"] = BuiltinFunction("isinf", lambda a: _math.isinf(*a))
+        b.define("math", m, False)
+
+        r = Module("random")
+        r.attrs["random"] = BuiltinFunction("random", lambda a: _random.random())
+        r.attrs["randint"] = BuiltinFunction("randint", lambda a: _random.randint(*a))
+        r.attrs["randrange"] = BuiltinFunction("randrange", lambda a: _random.randrange(*a))
+        r.attrs["choice"] = BuiltinFunction("choice", lambda a: _random.choice(*a))
+        r.attrs["uniform"] = BuiltinFunction("uniform", lambda a: _random.uniform(*a))
+        r.attrs["shuffle"] = BuiltinFunction("shuffle", lambda a: self._random_shuffle(a))
+        r.attrs["sample"] = BuiltinFunction("sample", lambda a: _random.sample(*a))
+        r.attrs["seed"] = BuiltinFunction("seed", lambda a: _random.seed(*a) or None)
+        b.define("random", r, False)
+
+        t = Module("time")
+        t.attrs["now"] = BuiltinFunction("now", lambda a: _time.time())
+        t.attrs["time"] = BuiltinFunction("time", lambda a: _time.time())
+        t.attrs["sleep"] = BuiltinFunction("sleep", lambda a: _time.sleep(*a) or None)
+        t.attrs["perf"] = BuiltinFunction("perf", lambda a: _time.perf_counter())
+        b.define("time", t, False)
+
+    def _random_shuffle(self, args):
+        import random as _random
+        if len(args) != 1:
+            raise ZdlRuntimeError("shuffle() takes 1 argument")
+        _random.shuffle(args[0])
+        return None
+
+    def _builtin_map(self, args):
+        if len(args) != 2:
+            raise ZdlRuntimeError("map() takes 2 arguments")
+        if isinstance(args[0], Function):
+            fn, iterable = args
+        else:
+            iterable, fn = args
+        if not isinstance(fn, Function):
+            raise ZdlRuntimeError("map() needs a function")
+        try:
+            return [self._call_function(fn, [item]) for item in iterable]
+        except TypeError:
+            raise ZdlRuntimeError("map() needs an iterable")
+
+    def _builtin_filter(self, args):
+        if len(args) != 2:
+            raise ZdlRuntimeError("filter() takes 2 arguments")
+        if isinstance(args[0], Function):
+            fn, iterable = args
+        else:
+            iterable, fn = args
+        if not isinstance(fn, Function):
+            raise ZdlRuntimeError("filter() needs a function")
+        try:
+            return [item for item in iterable
+                    if self._truthy(self._call_function(fn, [item]))]
+        except TypeError:
+            raise ZdlRuntimeError("filter() needs an iterable")
+
+    def _builtin_reduce(self, args):
+        if len(args) == 2:
+            a, b = args
+            if isinstance(a, Function):
+                fn, iterable = a, b
+            else:
+                iterable, fn = a, b
+            has_init = False
+            init = None
+        elif len(args) == 3:
+            a, b, c = args
+            if isinstance(a, Function):
+                fn, iterable, init = a, b, c
+            else:
+                iterable, fn, init = a, b, c
+            has_init = True
+        else:
+            raise ZdlRuntimeError("reduce() takes 2 or 3 arguments")
+        if not isinstance(fn, Function):
+            raise ZdlRuntimeError("reduce() needs a function")
+        try:
+            items = list(iterable)
+        except TypeError:
+            raise ZdlRuntimeError("reduce() needs an iterable")
+        if has_init:
+            acc = init
+        else:
+            if not items:
+                raise ZdlRuntimeError("reduce() of empty list without initial value")
+            acc = items[0]
+            items = items[1:]
+        for item in items:
+            acc = self._call_function(fn, [acc, item])
+        return acc
+
+    def _builtin_range(self, args):
+        if len(args) == 1:
+            return Range(0, args[0], False)
+        if len(args) == 2:
+            return Range(args[0], args[1], False)
+        if len(args) == 3:
+            return Range(args[0], args[1], False, args[2])
+        raise ZdlRuntimeError("range() takes 1-3 arguments")
+
+    def _call_function(self, fn, args, line=None, col=None):
+        if isinstance(fn, BoundMethod):
+            return self._call_function(fn.fn, [fn.target] + args, line, col)
+        if isinstance(fn, Function):
+            if len(args) != len(fn.params):
+                raise ZdlRuntimeError(
+                    f"{fn.name or '<lambda>'}() takes "
+                    f"{len(fn.params)} arguments, got {len(args)}",
+                    line, col,
+                )
+            call_env = Environment(parent=fn.closure)
+            for name, val in zip(fn.params, args):
+                call_env.define(name, val, mutable=True)
+            try:
+                for stmt in fn.body:
+                    self.exec_stmt(stmt, call_env)
+            except ReturnSignal as r:
+                return r.value
+            return None
+        raise ZdlRuntimeError(f"'{fn}' is not callable", line, col)
+
+    def _lookup_method(self, target, name, line, col):
+        if isinstance(target, list):
+            table = LIST_METHODS
+        elif isinstance(target, str):
+            table = STR_METHODS
+        elif isinstance(target, dict):
+            table = DICT_METHODS
+        else:
+            raise ZdlRuntimeError(
+                f"Type '{type(target).__name__}' has no methods",
+                line, col,
+            )
+        if name not in table:
+            raise ZdlRuntimeError(
+                f"'{type(target).__name__}' has no method '{name}'",
+                line, col,
+            )
+        return table[name]
+
+    def _invoke_method(self, target, name, args, line, col):
+        if isinstance(target, Module):
+            if name in target.attrs:
+                fn = target.attrs[name]
+                if isinstance(fn, BuiltinFunction):
+                    try:
+                        return fn.fn(args)
+                    except ZdlRuntimeError:
+                        raise
+                    except Exception as e:
+                        raise ZdlRuntimeError(
+                            f"{type(e).__name__}: {e}", line, col,
+                        )
+                if callable(fn):
+                    try:
+                        return fn(args)
+                    except ZdlRuntimeError:
+                        raise
+                    except Exception as e:
+                        raise ZdlRuntimeError(
+                            f"{type(e).__name__}: {e}", line, col,
+                        )
+                raise ZdlRuntimeError(
+                    f"'{target.name}.{name}' is not callable", line, col,
+                )
+            raise ZdlRuntimeError(
+                f"module '{target.name}' has no method '{name}'", line, col,
+            )
+        if isinstance(target, Instance):
+            if name in target.cls.methods:
+                method = target.cls.methods[name]
+                return self._call_function(method, [target] + args, line, col)
+            raise ZdlRuntimeError(
+                f"'{target.cls.name}' has no method '{name}'", line, col,
+            )
+        fn = self._lookup_method(target, name, line, col)
+        try:
+            return fn(target, args)
+        except ZdlRuntimeError:
+            raise
+        except Exception as e:
+            raise ZdlRuntimeError(f"{type(e).__name__}: {e}", line, col)
+
+    def run(self, program):
+        for stmt in program.stmts:
+            self.exec_stmt(stmt, self.global_env)
+
+    def exec_block(self, stmts, env):
+        for stmt in stmts:
+            self.exec_stmt(stmt, env)
+
+    def exec_stmt(self, stmt, env):
+        if isinstance(stmt, ast.LetStmt):
+            val = self.eval_expr(stmt.value, env)
+            env.define(stmt.name, val, mutable=False)
+        elif isinstance(stmt, ast.VarStmt):
+            val = self.eval_expr(stmt.value, env)
+            env.define(stmt.name, val, mutable=True)
+        elif isinstance(stmt, ast.AssignStmt):
+            val = self.eval_expr(stmt.value, env)
+            env.set(stmt.name, val, stmt.line, stmt.col)
+        elif isinstance(stmt, ast.IndexAssignStmt):
+            target = self.eval_expr(stmt.target, env)
+            index = self.eval_expr(stmt.index, env)
+            value = self.eval_expr(stmt.value, env)
+            try:
+                target[index] = value
+            except (TypeError, IndexError, KeyError) as e:
+                raise ZdlRuntimeError(
+                    f"{type(e).__name__}: {e}", stmt.line, stmt.col,
+                )
+        elif isinstance(stmt, ast.FnDef):
+            fn = Function(stmt.name, stmt.params, stmt.body, env)
+            env.define(stmt.name, fn, mutable=False)
+        elif isinstance(stmt, ast.ReturnStmt):
+            val = None if stmt.value is None else self.eval_expr(stmt.value, env)
+            raise ReturnSignal(val)
+        elif isinstance(stmt, ast.ExprStmt):
+            self.eval_expr(stmt.expr, env)
+        elif isinstance(stmt, ast.IfStmt):
+            self._exec_if(stmt, env)
+        elif isinstance(stmt, ast.WhileStmt):
+            self._exec_while(stmt, env)
+        elif isinstance(stmt, ast.ForStmt):
+            self._exec_for(stmt, env)
+        elif isinstance(stmt, ast.BreakStmt):
+            raise BreakSignal()
+        elif isinstance(stmt, ast.ContinueStmt):
+            raise ContinueSignal()
+        elif isinstance(stmt, ast.MatchStmt):
+            self._exec_match(stmt, env)
+        elif isinstance(stmt, ast.ThrowStmt):
+            val = self.eval_expr(stmt.value, env)
+            if not isinstance(val, ZdlThrowable):
+                raise ZdlRuntimeError(
+                    f"throw expects an error value, got {type(val).__name__}",
+                    stmt.line, stmt.col,
+                )
+            raise val
+        elif isinstance(stmt, ast.TryStmt):
+            self._exec_try(stmt, env)
+        elif isinstance(stmt, ast.ClassDef):
+            self._exec_class(stmt, env)
+        elif isinstance(stmt, ast.AttrAssignStmt):
+            self._exec_attr_assign(stmt, env)
+        elif isinstance(stmt, ast.AugAssignStmt):
+            val = self.eval_expr(stmt.value, env)
+            current = env.get(stmt.name, stmt.line, stmt.col)
+            new_val = self._apply_binop(stmt.op[:-1], current, val,
+                                        stmt.line, stmt.col)
+            env.set(stmt.name, new_val, stmt.line, stmt.col)
+        elif isinstance(stmt, ast.AugIndexAssignStmt):
+            target = self.eval_expr(stmt.target, env)
+            index = self.eval_expr(stmt.index, env)
+            val = self.eval_expr(stmt.value, env)
+            try:
+                current = target[index]
+            except (TypeError, IndexError, KeyError) as e:
+                raise ZdlRuntimeError(f"{type(e).__name__}: {e}",
+                                      stmt.line, stmt.col)
+            new_val = self._apply_binop(stmt.op[:-1], current, val,
+                                        stmt.line, stmt.col)
+            try:
+                target[index] = new_val
+            except (TypeError, IndexError, KeyError) as e:
+                raise ZdlRuntimeError(f"{type(e).__name__}: {e}",
+                                      stmt.line, stmt.col)
+        elif isinstance(stmt, ast.AugAttrAssignStmt):
+            target = self.eval_expr(stmt.target, env)
+            if not isinstance(target, Instance):
+                raise ZdlRuntimeError(
+                    f"Cannot set attribute on '{type(target).__name__}'",
+                    stmt.line, stmt.col,
+                )
+            if stmt.name not in target.attrs:
+                raise ZdlRuntimeError(
+                    f"'{target.cls.name}' has no attribute '{stmt.name}'",
+                    stmt.line, stmt.col,
+                )
+            val = self.eval_expr(stmt.value, env)
+            current = target.attrs[stmt.name]
+            new_val = self._apply_binop(stmt.op[:-1], current, val,
+                                        stmt.line, stmt.col)
+            target.attrs[stmt.name] = new_val
+        elif isinstance(stmt, ast.DelStmt):
+            for target_expr in stmt.targets:
+                self._exec_del(target_expr, env)
+        else:
+            raise ZdlRuntimeError(f"Unknown statement: {type(stmt).__name__}")
+
+    def _exec_if(self, stmt, env):
+        if self._truthy(self.eval_expr(stmt.cond, env)):
+            self.exec_block(stmt.body, Environment(parent=env))
+            return
+        for cond, body in stmt.elifs:
+            if self._truthy(self.eval_expr(cond, env)):
+                self.exec_block(body, Environment(parent=env))
+                return
+        if stmt.else_body is not None:
+            self.exec_block(stmt.else_body, Environment(parent=env))
+
+    def _exec_while(self, stmt, env):
+        while self._truthy(self.eval_expr(stmt.cond, env)):
+            iter_env = Environment(parent=env)
+            try:
+                self.exec_block(stmt.body, iter_env)
+            except BreakSignal:
+                break
+            except ContinueSignal:
+                continue
+
+    def _exec_for(self, stmt, env):
+        iterable = self.eval_expr(stmt.iterable, env)
+        try:
+            iterator = iter(iterable)
+        except TypeError:
+            raise ZdlRuntimeError(
+                f"'{iterable}' is not iterable", stmt.line, stmt.col,
+            )
+        for item in iterator:
+            iter_env = Environment(parent=env)
+            iter_env.define(stmt.var, item, mutable=True)
+            try:
+                self.exec_block(stmt.body, iter_env)
+            except BreakSignal:
+                break
+            except ContinueSignal:
+                continue
+
+    def _exec_match(self, stmt, env):
+        value = self.eval_expr(stmt.value, env)
+        for case in stmt.cases:
+            bindings = self._match_pattern(case.pattern, value, env)
+            if bindings is None:
+                continue
+            case_env = Environment(parent=env)
+            for name, val in bindings.items():
+                case_env.define(name, val, mutable=True)
+            if case.guard is not None:
+                if not self._truthy(self.eval_expr(case.guard, case_env)):
+                    continue
+            self.exec_block(case.body, case_env)
+            return
+
+    def _match_pattern(self, pattern, value, env):
+        if isinstance(pattern, ast.WildcardPattern):
+            return {}
+        if isinstance(pattern, ast.BindPattern):
+            return {pattern.name: value}
+        if isinstance(pattern, ast.LiteralPattern):
+            pattern_value = self.eval_expr(pattern.value, env)
+            if value == pattern_value:
+                return {}
+            return None
+        if isinstance(pattern, ast.RangePattern):
+            if not isinstance(value, (int, float)):
+                return None
+            if pattern.inclusive:
+                if pattern.start <= value <= pattern.stop:
+                    return {}
+            else:
+                if pattern.start <= value < pattern.stop:
+                    return {}
+            return None
+        if isinstance(pattern, ast.OrPattern):
+            for p in pattern.patterns:
+                result = self._match_pattern(p, value, env)
+                if result is not None:
+                    return result
+            return None
+        if isinstance(pattern, ast.ListPattern):
+            if not isinstance(value, (list, tuple)):
+                return None
+            result = {}
+            if pattern.rest_name is not None:
+                if len(value) < len(pattern.elements):
+                    return None
+                for pat, val in zip(pattern.elements, value[:len(pattern.elements)]):
+                    sub = self._match_pattern(pat, val, env)
+                    if sub is None:
+                        return None
+                    result.update(sub)
+                result[pattern.rest_name] = value[len(pattern.elements):]
+                return result
+            else:
+                if len(value) != len(pattern.elements):
+                    return None
+                for pat, val in zip(pattern.elements, value):
+                    sub = self._match_pattern(pat, val, env)
+                    if sub is None:
+                        return None
+                    result.update(sub)
+                return result
+        if isinstance(pattern, ast.DictPattern):
+            if not isinstance(value, dict):
+                return None
+            result = {}
+            for key, val_pattern in pattern.entries:
+                if key not in value:
+                    return None
+                sub = self._match_pattern(val_pattern, value[key], env)
+                if sub is None:
+                    return None
+                result.update(sub)
+            return result
+        raise ZdlRuntimeError(f"Unknown pattern: {type(pattern).__name__}")
+
+    def _exec_try(self, stmt, env):
+        try:
+            try:
+                self.exec_block(stmt.try_body, Environment(parent=env))
+            except ZdlThrowable as e:
+                if stmt.catch_body is not None and (
+                    stmt.catch_type is None or stmt.catch_type == e.type_name
+                ):
+                    catch_env = Environment(parent=env)
+                    if stmt.catch_var:
+                        catch_env.define(stmt.catch_var, e.message, mutable=True)
+                    self.exec_block(stmt.catch_body, catch_env)
+                else:
+                    raise
+        finally:
+            if stmt.finally_body is not None:
+                self.exec_block(stmt.finally_body, Environment(parent=env))
+
+    def _exec_class(self, stmt, env):
+        cls = Class(stmt.name, stmt.body, env)
+        env.define(stmt.name, cls, mutable=False)
+
+    def _exec_attr_assign(self, stmt, env):
+        target = self.eval_expr(stmt.target, env)
+        value = self.eval_expr(stmt.value, env)
+        if isinstance(target, Instance):
+            target.attrs[stmt.name] = value
+        else:
+            raise ZdlRuntimeError(
+                f"Cannot set attribute '{stmt.name}' on '{type(target).__name__}'",
+                stmt.line, stmt.col,
+            )
+
+    def _exec_del(self, target_expr, env):
+        if isinstance(target_expr, ast.Ident):
+            env.delete(target_expr.name, target_expr.line, target_expr.col)
+            return
+        if isinstance(target_expr, ast.Index):
+            target = self.eval_expr(target_expr.target, env)
+            index = self.eval_expr(target_expr.index, env)
+            try:
+                del target[index]
+            except (TypeError, IndexError, KeyError) as e:
+                raise ZdlRuntimeError(f"{type(e).__name__}: {e}",
+                                      target_expr.line, target_expr.col)
+            return
+        if isinstance(target_expr, ast.Attr):
+            target = self.eval_expr(target_expr.target, env)
+            if isinstance(target, Instance):
+                if target_expr.name in target.attrs:
+                    del target.attrs[target_expr.name]
+                    return
+                raise ZdlRuntimeError(
+                    f"'{target.cls.name}' has no attribute '{target_expr.name}'",
+                    target_expr.line, target_expr.col,
+                )
+            raise ZdlRuntimeError(
+                f"Type '{type(target).__name__}' has no attribute '{target_expr.name}'",
+                target_expr.line, target_expr.col,
+            )
+        raise ZdlRuntimeError(
+            f"Cannot delete {type(target_expr).__name__}",
+            target_expr.line, target_expr.col,
+        )
+
+    def eval_expr(self, expr, env):
+        if isinstance(expr, ast.IntLit):
+            return expr.value
+        if isinstance(expr, ast.FloatLit):
+            return expr.value
+        if isinstance(expr, ast.StrLit):
+            return self._process_escapes(expr.value)
+        if isinstance(expr, ast.BoolLit):
+            return expr.value
+        if isinstance(expr, ast.NoneLit):
+            return None
+        if isinstance(expr, ast.InterpolatedStr):
+            out = []
+            for part in expr.parts:
+                if isinstance(part, ast.StrLit):
+                    out.append(self._process_escapes(part.value))
+                else:
+                    out.append(self._to_string(self.eval_expr(part, env)))
+            return "".join(out)
+        if isinstance(expr, ast.Ident):
+            return env.get(expr.name, expr.line, expr.col)
+        if isinstance(expr, ast.ListLit):
+            return [self.eval_expr(e, env) for e in expr.elements]
+        if isinstance(expr, ast.TupleLit):
+            return tuple(self.eval_expr(e, env) for e in expr.elements)
+        if isinstance(expr, ast.DictLit):
+            result = {}
+            for key_node, val_node in expr.entries:
+                result[self.eval_expr(key_node, env)] = self.eval_expr(val_node, env)
+            return result
+        if isinstance(expr, ast.ListComp):
+            iterable = self.eval_expr(expr.iterable, env)
+            result = []
+            try:
+                iterator = iter(iterable)
+            except TypeError:
+                raise ZdlRuntimeError(
+                    f"'{iterable}' is not iterable", expr.line, expr.col,
+                )
+            for item in iterator:
+                iter_env = Environment(parent=env)
+                iter_env.define(expr.var, item, mutable=True)
+                if expr.cond is not None:
+                    if not self._truthy(self.eval_expr(expr.cond, iter_env)):
+                        continue
+                result.append(self.eval_expr(expr.element, iter_env))
+            return result
+        if isinstance(expr, ast.Slice):
+            start = None if expr.start is None else self.eval_expr(expr.start, env)
+            stop = None if expr.stop is None else self.eval_expr(expr.stop, env)
+            step = None if expr.step is None else self.eval_expr(expr.step, env)
+            return slice(start, stop, step)
+        if isinstance(expr, ast.Compare):
+            left_val = self.eval_expr(expr.left, env)
+            for op, comp in zip(expr.ops, expr.comparators):
+                right_val = self.eval_expr(comp, env)
+                if not self._apply_binop(op, left_val, right_val,
+                                         expr.line, expr.col):
+                    return False
+                left_val = right_val
+            return True
+        if isinstance(expr, ast.BinOp):
+            return self._eval_binop(expr, env)
+        if isinstance(expr, ast.UnaryOp):
+            return self._eval_unaryop(expr, env)
+        if isinstance(expr, ast.Call):
+            return self._eval_call(expr, env)
+        if isinstance(expr, ast.MethodCall):
+            target = self.eval_expr(expr.target, env)
+            args = [self.eval_expr(a, env) for a in expr.args]
+            return self._invoke_method(target, expr.name, args,
+                                       expr.line, expr.col)
+        if isinstance(expr, ast.Index):
+            target = self.eval_expr(expr.target, env)
+            index = self.eval_expr(expr.index, env)
+            try:
+                return target[index]
+            except (IndexError, KeyError, TypeError) as e:
+                raise ZdlRuntimeError(
+                    f"{type(e).__name__}: {e}", expr.line, expr.col,
+                )
+        if isinstance(expr, ast.Attr):
+            target = self.eval_expr(expr.target, env)
+            if isinstance(target, Module):
+                if expr.name in target.attrs:
+                    return target.attrs[expr.name]
+                raise ZdlRuntimeError(
+                    f"module '{target.name}' has no attribute '{expr.name}'",
+                    expr.line, expr.col,
+                )
+            if isinstance(target, Instance):
+                if expr.name in target.attrs:
+                    return target.attrs[expr.name]
+                if expr.name in target.cls.methods:
+                    return BoundMethod(target, expr.name,
+                                       target.cls.methods[expr.name])
+                raise ZdlRuntimeError(
+                    f"'{target.cls.name}' has no attribute '{expr.name}'",
+                    expr.line, expr.col,
+                )
+            raise ZdlRuntimeError(
+                f"Type '{type(target).__name__}' has no attribute '{expr.name}'",
+                expr.line, expr.col,
+            )
+        if isinstance(expr, ast.Ternary):
+            cond = self.eval_expr(expr.cond, env)
+            return self.eval_expr(expr.then if self._truthy(cond) else expr.else_, env)
+        if isinstance(expr, ast.Lambda):
+            return Function(None, expr.params,
+                            [ast.ReturnStmt(value=expr.body)], env)
+        raise ZdlRuntimeError(f"Unknown expression: {type(expr).__name__}")
+
+    def _truthy(self, v):
+        return bool(v)
+
+    def _to_string(self, v):
+        if v is None:
+            return "none"
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if isinstance(v, Module):
+            return f"<module {v.name}>"
+        if isinstance(v, Instance) and "__str__" in v.cls.methods:
+            result = self._call_function(v.cls.methods["__str__"], [v])
+            if isinstance(result, str):
+                return result
+        return str(v)
+
+    def _process_escapes(self, s):
+        result = []
+        i = 0
+        while i < len(s):
+            if s[i] == "\\" and i + 1 < len(s):
+                nxt = s[i + 1]
+                if nxt == "n":
+                    result.append("\n")
+                elif nxt == "t":
+                    result.append("\t")
+                elif nxt == "\\":
+                    result.append("\\")
+                elif nxt == '"':
+                    result.append('"')
+                elif nxt == "'":
+                    result.append("'")
+                else:
+                    result.append("\\" + nxt)
+                i += 2
+            else:
+                result.append(s[i])
+                i += 1
+        return "".join(result)
+
+    def _eval_binop(self, expr, env):
+        op = expr.op
+        if op == "and":
+            l = self.eval_expr(expr.left, env)
+            if not self._truthy(l):
+                return l
+            return self.eval_expr(expr.right, env)
+        if op == "or":
+            l = self.eval_expr(expr.left, env)
+            if self._truthy(l):
+                return l
+            return self.eval_expr(expr.right, env)
+
+        l = self.eval_expr(expr.left, env)
+        r = self.eval_expr(expr.right, env)
+
+        if op == "..":
+            return Range(l, r, inclusive=False)
+        if op == "..=":
+            return Range(l, r, inclusive=True)
+
+        return self._apply_binop(op, l, r, expr.line, expr.col)
+
+    def _apply_binop(self, op, l, r, line=None, col=None):
+        try:
+            if op == "+": return l + r
+            if op == "-": return l - r
+            if op == "*": return l * r
+            if op == "/": return l / r
+            if op == "//": return l // r
+            if op == "%": return l % r
+            if op == "**": return l ** r
+            if op == "==": return l == r
+            if op == "!=": return l != r
+            if op == "<": return l < r
+            if op == ">": return l > r
+            if op == "<=": return l <= r
+            if op == ">=": return l >= r
+            if op == "in": return l in r
+            if op == "not in": return l not in r
+        except TypeError as e:
+            raise ZdlRuntimeError(
+                f"TypeError: {e}", line, col
+            )
+        raise ZdlRuntimeError(f"Unknown operator: {op}", line, col)
+
+    def _eval_unaryop(self, expr, env):
+        v = self.eval_expr(expr.operand, env)
+        if expr.op == "-":
+            return -v
+        if expr.op == "+":
+            return +v
+        if expr.op == "not":
+            return not self._truthy(v)
+        raise ZdlRuntimeError(f"Unknown unary operator: {expr.op}")
+
+    def _eval_call(self, expr, env):
+        callee = self.eval_expr(expr.callee, env)
+        args = [self.eval_expr(a, env) for a in expr.args]
+        if isinstance(callee, BuiltinFunction):
+            return callee.fn(args)
+        if isinstance(callee, ErrorClass):
+            if len(args) == 0:
+                message = ""
+            elif len(args) == 1:
+                message = self._to_string(args[0])
+            else:
+                raise ZdlRuntimeError(
+                    f"{callee.name}() takes at most 1 argument",
+                    expr.line, expr.col,
+                )
+            return ZdlThrowable(callee.name, message)
+        if isinstance(callee, BoundMethod):
+            return self._call_function(callee.fn, [callee.target] + args,
+                                       expr.line, expr.col)
+        if isinstance(callee, Class):
+            instance = Instance(callee)
+            if "__init__" in callee.methods:
+                self._call_function(callee.methods["__init__"],
+                                    [instance] + args, expr.line, expr.col)
+            elif args:
+                raise ZdlRuntimeError(
+                    f"{callee.name}() takes 0 arguments, got {len(args)}",
+                    expr.line, expr.col,
+                )
+            return instance
+        return self._call_function(callee, args, expr.line, expr.col)

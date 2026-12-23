@@ -1,0 +1,272 @@
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+
+@dataclass
+class Node:
+    line: int = 0
+    col: int = 0
+
+
+@dataclass
+class IntLit(Node):
+    value: int = 0
+
+@dataclass
+class FloatLit(Node):
+    value: float = 0.0
+
+@dataclass
+class StrLit(Node):
+    value: str = ""
+
+@dataclass
+class BoolLit(Node):
+    value: bool = False
+
+@dataclass
+class NoneLit(Node):
+    pass
+
+@dataclass
+class InterpolatedStr(Node):
+    parts: list = field(default_factory=list)
+
+@dataclass
+class Ident(Node):
+    name: str = ""
+
+@dataclass
+class ListLit(Node):
+    elements: list = field(default_factory=list)
+
+@dataclass
+class DictLit(Node):
+    entries: list = field(default_factory=list)   # list of (key_node, val_node)
+
+@dataclass
+class ListComp(Node):
+    element: Node = None
+    var: str = ""
+    iterable: Node = None
+    cond: Optional[Node] = None
+
+@dataclass
+class BinOp(Node):
+    op: Any = None
+    left: Node = None
+    right: Node = None
+
+@dataclass
+class UnaryOp(Node):
+    op: Any = None
+    operand: Node = None
+
+@dataclass
+class Call(Node):
+    callee: Node = None
+    args: list = field(default_factory=list)
+
+@dataclass
+class MethodCall(Node):
+    target: Node = None
+    name: str = ""
+    args: list = field(default_factory=list)
+
+@dataclass
+class Index(Node):
+    target: Node = None
+    index: Node = None
+
+@dataclass
+class Ternary(Node):
+    cond: Node = None
+    then: Node = None
+    else_: Node = None
+
+@dataclass
+class Lambda(Node):
+    params: list = field(default_factory=list)
+    body: Node = None
+
+
+@dataclass
+class LetStmt(Node):
+    name: str = ""
+    value: Node = None
+
+@dataclass
+class VarStmt(Node):
+    name: str = ""
+    value: Node = None
+
+@dataclass
+class AssignStmt(Node):
+    name: str = ""
+    value: Node = None
+
+@dataclass
+class IndexAssignStmt(Node):
+    target: Node = None
+    index: Node = None
+    value: Node = None
+
+@dataclass
+class FnDef(Node):
+    name: str = ""
+    params: list = field(default_factory=list)
+    body: list = field(default_factory=list)
+
+@dataclass
+class ReturnStmt(Node):
+    value: Optional[Node] = None
+
+@dataclass
+class ExprStmt(Node):
+    expr: Node = None
+
+@dataclass
+class IfStmt(Node):
+    cond: Node = None
+    body: list = field(default_factory=list)
+    elifs: list = field(default_factory=list)
+    else_body: Optional[list] = None
+
+@dataclass
+class WhileStmt(Node):
+    cond: Node = None
+    body: list = field(default_factory=list)
+
+@dataclass
+class ForStmt(Node):
+    var: str = ""
+    iterable: Node = None
+    body: list = field(default_factory=list)
+
+@dataclass
+class BreakStmt(Node):
+    pass
+
+@dataclass
+class ContinueStmt(Node):
+    pass
+
+@dataclass
+class Program(Node):
+    stmts: list = field(default_factory=list)
+
+@dataclass
+class WildcardPattern(Node):
+    pass
+
+@dataclass
+class BindPattern(Node):
+    name: str = ""
+
+@dataclass
+class LiteralPattern(Node):
+    value: Node = None
+
+@dataclass
+class RangePattern(Node):
+    start: Any = None
+    stop: Any = None
+    inclusive: bool = False
+
+@dataclass
+class OrPattern(Node):
+    patterns: list = field(default_factory=list)
+
+@dataclass
+class ListPattern(Node):
+    elements: list = field(default_factory=list)
+    rest_name: Optional[str] = None
+
+@dataclass
+class DictPattern(Node):
+    entries: list = field(default_factory=list)
+
+
+@dataclass
+class MatchCase(Node):
+    pattern: Node = None
+    guard: Optional[Node] = None
+    body: list = field(default_factory=list)
+
+@dataclass
+class MatchStmt(Node):
+    value: Node = None
+    cases: list = field(default_factory=list)
+
+
+@dataclass
+class ThrowStmt(Node):
+    value: Node = None
+
+@dataclass
+class TryStmt(Node):
+    try_body: list = field(default_factory=list)
+    catch_type: Optional[str] = None
+    catch_var: Optional[str] = None
+    catch_body: Optional[list] = None
+    finally_body: Optional[list] = None
+
+
+@dataclass
+class Attr(Node):
+    target: Node = None
+    name: str = ""
+
+
+@dataclass
+class AttrAssignStmt(Node):
+    target: Node = None
+    name: str = ""
+    value: Node = None
+
+
+@dataclass
+class ClassDef(Node):
+    name: str = ""
+    body: list = field(default_factory=list)
+
+
+@dataclass
+class AugAssignStmt(Node):
+    name: str = ""
+    op: str = ""
+    value: Node = None
+
+@dataclass
+class AugIndexAssignStmt(Node):
+    target: Node = None
+    index: Node = None
+    op: str = ""
+    value: Node = None
+
+@dataclass
+class AugAttrAssignStmt(Node):
+    target: Node = None
+    name: str = ""
+    op: str = ""
+    value: Node = None
+
+@dataclass
+class DelStmt(Node):
+    targets: list = field(default_factory=list)
+
+@dataclass
+class TupleLit(Node):
+    elements: list = field(default_factory=list)
+
+@dataclass
+class Slice(Node):
+    start: Optional[Node] = None
+    stop: Optional[Node] = None
+    step: Optional[Node] = None
+
+@dataclass
+class Compare(Node):
+    left: Node = None
+    ops: list = field(default_factory=list)
+    comparators: list = field(default_factory=list)

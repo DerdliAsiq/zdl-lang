@@ -1,0 +1,45 @@
+let x = 42
+if x < 10:
+    print("small")
+elif x < 100:
+    print("medium")
+else:
+    print("large")
+
+var i = 0
+while i < 5:
+    print("while i = {i}")
+    i = i + 1
+
+for n in 0..5:
+    print("for n = {n}")
+
+for n in 1..=3:
+    print("incl n = {n}")
+
+for n in 0..10:
+    if n == 3:
+        break
+    print("before break n = {n}")
+
+for n in 0..5:
+    if n == 2:
+        continue
+    print("after continue n = {n}")
+
+let items = ["a", "b", "c"]
+for item in items:
+    print("item = {item}")
+
+var total = 0
+for n in 0..5:
+    total = total + n
+print("sum = {total}")
+
+var k = 0
+while true:
+    if k == 2:
+        break
+    print("k = {k}")
+    k = k + 1
+print("done, k = {k}")

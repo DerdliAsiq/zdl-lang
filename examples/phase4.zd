@@ -1,0 +1,74 @@
+# ---------- Dict ----------
+let user = {"name": "Ali", "age": 25, "city": "Istanbul"}
+print("user = {user}")
+print("name = {user[\"name\"]}")
+print("age = {user[\"age\"]}")
+
+user["age"] = 26
+print("after update: {user[\"age\"]}")
+
+# ---------- Dict methods ----------
+let d = {"a": 1, "b": 2, "c": 3}
+print("keys = {d.keys()}")
+print("values = {d.values()}")
+print("items = {d.items()}")
+print("get('a') = {d.get(\"a\")}")
+print("get('x', 'nope') = {d.get(\"x\", \"nope\")}")
+
+# ---------- List methods ----------
+var lst = [3, 1, 4, 1, 5]
+lst.append(9)
+print("after append: {lst}")
+lst.sort()
+print("after sort: {lst}")
+lst.reverse()
+print("after reverse: {lst}")
+lst.insert(0, 100)
+print("after insert: {lst}")
+let popped = lst.pop()
+print("popped = {popped}, lst = {lst}")
+
+# ---------- String methods ----------
+let s = "  Hello, World!  "
+print("upper: {s.upper()}")
+print("strip: {s.strip()}")
+print("replace: {s.replace(\"World\", \"ZDL\")}")
+print("split: {\"a,b,c\".split(\",\")}")
+print("join: {\"-\".join([\"a\", \"b\", \"c\"])}")
+print("startswith: {\"hello\".startswith(\"he\")}")
+print("contains: {\"hello\".contains(\"ell\")}")
+
+# ---------- List comprehension ----------
+let evens = [x for x in 0..10 if x % 2 == 0]
+print("evens = {evens}")
+
+let squares = [x * x for x in 1..=5]
+print("squares = {squares}")
+
+let words = ["hi", "world", "zdl"]
+let lengths = [w.upper() for w in words]
+print("lengths = {lengths}")
+
+# ---------- Indexing assignment ----------
+var arr = [1, 2, 3, 4, 5]
+arr[2] = 99
+print("arr = {arr}")
+
+var dict2 = {"x": 1}
+dict2["y"] = 2
+dict2["x"] = 10
+print("dict2 = {dict2}")
+
+# ---------- Builtins ----------
+print("sorted: {sorted([3, 1, 4, 1, 5])}")
+print("reversed: {reversed([1, 2, 3])}")
+print("enumerate: {enumerate([\"a\", \"b\"])}")
+print("zip: {zip([1, 2, 3], [\"a\", \"b\", \"c\"])}")
+print("any: {any([false, false, true])}")
+print("all: {all([true, true, false])}")
+
+# ---------- Pipe + comprehension ----------
+let result = [1, 2, 3, 4, 5]
+    |> filter(fn(n): n > 2)
+    |> map(fn(n): n * 10)
+print("piped = {result}")
