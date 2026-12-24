@@ -1,0 +1,70 @@
+{
+  "name": "zdl-lang",
+  "displayName": "ZDL — ZeroDay Language",
+  "description": "ZDL (.zd) için renklendirme, girinti kuralları, kod kalıpları ve çalıştırma komutu",
+  "version": "0.1.0",
+  "publisher": "zeroday-club",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DerdliAsiq/zdl-lang.git",
+    "directory": "vscode-extension"
+  },
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages", "Snippets"],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Güvenilmeyen klasörlerde program çalıştırılmaz.",
+      "restrictedConfigurations": ["zdl.executable"]
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "zdl",
+        "aliases": ["ZDL"],
+        "extensions": [".zd"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "zdl",
+        "scopeName": "source.zdl",
+        "path": "./syntaxes/zdl.tmLanguage.json"
+      }
+    ],
+    "snippets": [{ "language": "zdl", "path": "./snippets/zdl.json" }],
+    "commands": [
+      {
+        "command": "zdl.run",
+        "title": "Dosyayı Çalıştır",
+        "category": "ZDL",
+        "icon": "$(play)",
+        "enablement": "isWorkspaceTrusted"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        { "command": "zdl.run", "when": "resourceLangId == zdl", "group": "navigation" }
+      ],
+      "commandPalette": [{ "command": "zdl.run", "when": "editorLangId == zdl" }]
+    },
+    "configuration": {
+      "title": "ZDL",
+      "properties": {
+        "zdl.executable": {
+          "type": "string",
+          "default": "zdl",
+          "scope": "machine-overridable",
+          "description": "ZDL programının adı (PATH içinde aranır) veya tam yolu, örneğin C:\\zdl\\zdl.exe"
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[zdl]": { "editor.insertSpaces": true, "editor.tabSize": 4 }
+    }
+  }
+}

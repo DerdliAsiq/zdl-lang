@@ -11,3 +11,5 @@ venv/
 .DS_Store
 .zdl/lib/
 *.zdlib
+*.vsix
+node_modules/

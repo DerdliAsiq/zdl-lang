@@ -1631,6 +1631,7 @@ zdl-lang/
 ├── examples/               # Örnek .zd dosyaları (phase2–20, utils.zd)
 ├── tests/                  # unittest regresyon paketi
 ├── scripts/build.py        # PyInstaller derleme betiği
+├── vscode-extension/       # VS Code uzantısı (kurulum: INSTALL.md §5)
 ├── zdl.spec                # PyInstaller tek dosya spec
 ├── main.py                 # Geriye dönük uyumluluk
 ├── pyproject.toml          # Paketleme

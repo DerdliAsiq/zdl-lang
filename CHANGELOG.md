@@ -15,6 +15,8 @@ ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com
   `zdl.lock` (SHA256), güvenli ZIP çıkarma ve `import` entegrasyonu
 - PyInstaller tek dosya paketleme (`zdl.spec`, `scripts/build.py`,
   `INSTALL.md`, `.[build]` extra)
+- VS Code uzantısı (`vscode-extension/`): renklendirme, girinti, kod kalıpları,
+  `ZDL: Dosyayı Çalıştır` komutu ve `zdl.executable` ayarı
 
 ### Changed
 - Her deyim ayrı satırda olmalıdır; `let x = 1 let y = 2` artık sözdizimi hatasıdır

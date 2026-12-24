@@ -73,3 +73,25 @@ zdl remove json-tools
 ```
 
 Ayrıntılar: `SPEC.md` §11–12 ve `PLAN.md` kitabxana bölümü.
+
+## 5. VS Code uzantısı
+
+Paketleme (Node.js gerekir) ve kurulum:
+
+```bash
+cd vscode-extension
+npx @vscode/vsce package --no-dependencies
+code --install-extension zdl-lang-0.1.0.vsix
+```
+
+`zdl` PATH'te değilse VS Code ayarlarında `zdl.executable` değerine tam yolunu yazın.
+
+Uzantıyı değiştirdikten sonra gerçek VS Code içinde denemek için
+(`ZDL_EXE`: `zdl` programının tam yolu). Depo kökünden çalıştırın; başarılıysa
+çıktıda `SMOKE OK` görünür:
+
+```bash
+ZDL_EXE="$(command -v zdl)" code --verbose --user-data-dir "$(mktemp -d)" --extensions-dir "$(mktemp -d)" --disable-workspace-trust --skip-welcome --disable-gpu \
+  --extensionDevelopmentPath="$PWD/vscode-extension" \
+  --extensionTestsPath="$PWD/vscode-extension/test/smoke.js"
+```

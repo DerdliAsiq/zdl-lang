@@ -1,0 +1,129 @@
+{
+  "name": "ZDL",
+  "scopeName": "source.zdl",
+  "patterns": [{ "include": "#code" }],
+  "repository": {
+    "code": {
+      "patterns": [
+        { "name": "comment.line.number-sign.zdl", "match": "#.*$" },
+        { "include": "#string-double" },
+        { "include": "#string-single" },
+        { "include": "#expression" }
+      ]
+    },
+    "expression": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": { "name": "storage.type.function.zdl" },
+            "2": { "name": "entity.name.function.zdl" }
+          }
+        },
+        {
+          "match": "\\b(class)\\s+(?!fn\\b)([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": { "name": "storage.type.class.zdl" },
+            "2": { "name": "entity.name.type.class.zdl" }
+          }
+        },
+        {
+          "match": "\\b(property)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": { "name": "storage.type.property.zdl" },
+            "2": { "name": "variable.other.property.zdl" }
+          }
+        },
+        {
+          "match": "^\\s*(get(?=\\s*:)|set(?=\\s*\\([^)]*\\)\\s*:))",
+          "captures": { "1": { "name": "storage.type.property.zdl" } }
+        },
+        {
+          "name": "keyword.control.zdl",
+          "match": "\\b(if|elif|else|while|for|match|case|return|break|continue|import|from|as|try|catch|finally|throw|async|await|assert|del)\\b"
+        },
+        { "name": "keyword.operator.word.zdl", "match": "\\b(and|or|not|in)\\b" },
+        { "name": "storage.type.zdl", "match": "\\b(let|var|fn|class|property)\\b" },
+        { "name": "storage.modifier.zdl", "match": "\\b(pub|static)\\b" },
+        { "name": "constant.language.zdl", "match": "\\b(true|false|none)\\b" },
+        { "name": "variable.language.zdl", "match": "\\b(self|cls|super)\\b" },
+        {
+          "name": "support.function.builtin.zdl",
+          "match": "(?<!\\.)\\b(print|len|str|int|float|bool|map|filter|reduce|range|sum|sorted|reversed|enumerate|zip|any|all|open)\\b(?!\\s*=[^=])"
+        },
+        {
+          "name": "support.class.exception.zdl",
+          "match": "\\b(ValueError|TypeError|RuntimeError|KeyError|IndexError|ZeroDivisionError|RangeError|AssertionError)\\b"
+        },
+        { "name": "constant.numeric.zdl", "match": "\\b\\d+(\\.\\d+)?\\b" },
+        { "name": "entity.name.function.call.zdl", "match": "[\\p{L}_][\\p{L}\\p{N}_]*(?=\\()" },
+        { "name": "variable.other.zdl", "match": "[\\p{L}_][\\p{L}\\p{N}_]*" },
+        { "name": "keyword.operator.zdl", "match": "\\|>|\\.\\.=?|->|[=!<>]=|\\*\\*|//|[-+*/%<>=|]" }
+      ]
+    },
+    "escape": {
+      "patterns": [
+        { "name": "constant.character.escape.zdl", "match": "\\\\[nt\\\\\"']|\\{\\{|\\}\\}" },
+        { "match": "\\\\." }
+      ]
+    },
+    "string-double": {
+      "name": "string.quoted.double.zdl",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        { "include": "#escape" },
+        {
+          "name": "meta.interpolation.zdl",
+          "contentName": "source.zdl",
+          "begin": "\\{",
+          "end": "\\}|(?=\"|$)",
+          "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.zdl" } },
+          "endCaptures": { "0": { "name": "punctuation.section.embedded.end.zdl" } },
+          "patterns": [{ "include": "#interpolation-double" }]
+        }
+      ]
+    },
+    "string-single": {
+      "name": "string.quoted.single.zdl",
+      "begin": "'",
+      "end": "'|$",
+      "patterns": [
+        { "include": "#escape" },
+        {
+          "name": "meta.interpolation.zdl",
+          "contentName": "source.zdl",
+          "begin": "\\{",
+          "end": "\\}|(?='|$)",
+          "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.zdl" } },
+          "endCaptures": { "0": { "name": "punctuation.section.embedded.end.zdl" } },
+          "patterns": [{ "include": "#interpolation-single" }]
+        }
+      ]
+    },
+    "interpolation-double": {
+      "patterns": [
+        { "name": "string.quoted.single.zdl", "match": "'[^'\"\\\\]*'" },
+        { "name": "string.quoted.double.zdl", "match": "\\\\\"[^\"\\\\]*\\\\\"" },
+        {
+          "begin": "\\{",
+          "end": "\\}|(?=\"|$)",
+          "patterns": [{ "include": "#interpolation-double" }]
+        },
+        { "include": "#expression" }
+      ]
+    },
+    "interpolation-single": {
+      "patterns": [
+        { "name": "string.quoted.double.zdl", "match": "\"[^'\"\\\\]*\"" },
+        { "name": "string.quoted.single.zdl", "match": "\\\\'[^'\\\\]*\\\\'" },
+        {
+          "begin": "\\{",
+          "end": "\\}|(?='|$)",
+          "patterns": [{ "include": "#interpolation-single" }]
+        },
+        { "include": "#expression" }
+      ]
+    }
+  }
+}

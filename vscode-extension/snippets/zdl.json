@@ -1,0 +1,9 @@
+{
+  "Fonksiyon": { "prefix": "fn", "body": ["fn ${1:ad}(${2:x}):", "    ${0:return x}"], "description": "Fonksiyon tanımı" },
+  "Sabit": { "prefix": "let", "body": "let ${1:ad} = ${0:1}", "description": "Değiştirilemez değişken" },
+  "Değişken": { "prefix": "var", "body": "var ${1:ad} = ${0:1}", "description": "Değiştirilebilir değişken" },
+  "Koşul": { "prefix": "if", "body": ["if ${1:true}:", "    ${0:print(1)}"], "description": "if bloğu" },
+  "Koşul (else)": { "prefix": "ifelse", "body": ["if ${1:true}:", "    ${2:print(1)}", "else:", "    ${0:print(2)}"], "description": "if / else bloğu" },
+  "Döngü": { "prefix": "for", "body": ["for ${1:i} in ${2:0..10}:", "    ${0:print(i)}"], "description": "for döngüsü" },
+  "Sınıf": { "prefix": "class", "body": ["class ${1:Ad}:", "    fn __init__(self, ${2:x}):", "        ${0:self.x = x}"], "description": "Sınıf tanımı" }
+}
