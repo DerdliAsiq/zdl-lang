@@ -1,4 +1,5 @@
 import os
+import sys
 
 from . import ast_nodes as ast
 from .errors import (
@@ -90,12 +91,13 @@ class Environment:
 
 
 class Function:
-    def __init__(self, name, params, body, closure, defining_class=None,
+    def __init__(self, name, params, body, closure, evaluator, defining_class=None,
                  is_static=False, is_classmethod=False):
         self.name = name
         self.params = params
         self.body = body
         self.closure = closure
+        self.evaluator = evaluator  # tanımlayan dosyanın evaluator'ı
         self.defining_class = defining_class
         self.is_static = is_static
         self.is_classmethod = is_classmethod
@@ -145,6 +147,7 @@ class Class:
         self.name = name
         self.bases = bases
         self.closure = closure
+        self.evaluator = evaluator
         self.mro = [self]
         for base in bases:
             self.mro.extend(base.mro)
@@ -158,7 +161,7 @@ class Class:
         for stmt in body:
             if isinstance(stmt, ast.FnDef):
                 fn = Function(
-                    stmt.name, stmt.params, stmt.body, closure,
+                    stmt.name, stmt.params, stmt.body, closure, evaluator,
                     defining_class=self,
                     is_static=stmt.is_static,
                     is_classmethod=stmt.is_classmethod,
@@ -231,6 +234,7 @@ class ModuleLoader:
     def __init__(self, search_paths=None):
         self.search_paths = list(search_paths or ["."])
         self.cache = {}
+        self.namespaces = {}
         self.loading = []
 
     def _find_file(self, name):
@@ -256,9 +260,16 @@ class ModuleLoader:
         from .parser import Parser
         self.loading.append(path)
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                source = f.read()
-            program = Parser(Lexer(source).tokenize()).parse_program()
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    source = f.read()
+            except (OSError, UnicodeDecodeError) as e:
+                raise ZdlRuntimeError(f"cannot read module '{name}': {e}", line, col)
+            try:
+                program = Parser(Lexer(source).tokenize()).parse_program()
+            except ZdlError as e:
+                e.attach(path, source)
+                raise
             module_eval = Evaluator(
                 source=source, filename=path,
                 module_loader=self, search_paths=self.search_paths,
@@ -274,6 +285,25 @@ class ModuleLoader:
             return module
         finally:
             self.loading.pop()
+
+    def load_package(self, name, line=None, col=None):
+        """`import a.b` için `a`'yı döner; alt modülleri öznitelik olarak bağlar."""
+        parts = name.split(".")
+        top = parent = None
+        for i, part in enumerate(parts, 1):
+            full = ".".join(parts[:i])
+            path = self._find_file(full)
+            if i < len(parts) and (path is None or path in self.loading):
+                # `__init__.zd` yok ya da şu an yükleniyor: boş ad alanı kullan
+                module = self.namespaces.setdefault(full, Module(full))
+            else:
+                module = self.load(full, line, col)
+            if parent is None:
+                top = module
+            else:
+                parent.attrs[part] = module
+            parent = module
+        return top
 
 
 # ---------- method tables ----------
@@ -439,8 +469,12 @@ class Evaluator:
         self.global_env = Environment()
         self.source = source
         self.filename = filename
-        self.source_lines = source.split("\n") if source else []
-        self.module_loader = module_loader or ModuleLoader(search_paths or ["."])
+        default_paths = ["."]
+        if getattr(sys, "frozen", False):
+            meipass = getattr(sys, "_MEIPASS", None)
+            if meipass and meipass not in default_paths:
+                default_paths.append(meipass)
+        self.module_loader = module_loader or ModuleLoader(search_paths or default_paths)
         self.argv = argv if argv is not None else []
         self._current_class_stack = []
         self._install_builtins()
@@ -685,6 +719,9 @@ class Evaluator:
             except Exception as e:
                 raise ZdlRuntimeError(f"{type(e).__name__}: {e}", line, col)
         if isinstance(fn, Function):
+            if fn.evaluator is not self:
+                # Hatalar fonksiyonun tanımlandığı dosyayı göstersin
+                return fn.evaluator._call_function(fn, args, line, col, implicit_cls)
             if len(args) != len(fn.params):
                 raise ZdlRuntimeError(
                     f"{fn.name or '<lambda>'}() takes "
@@ -704,6 +741,12 @@ class Evaluator:
                         self.exec_stmt(stmt, call_env)
                 except ReturnSignal as r:
                     return r.value
+                except ZdlError as e:
+                    self._attach_source(e, stmt)
+                    raise
+                except RecursionError:
+                    raise ZdlRuntimeError("maximum recursion depth exceeded",
+                                          line, col) from None
                 return None
             finally:
                 if fn.defining_class is not None:
@@ -813,24 +856,23 @@ class Evaluator:
         try:
             for stmt in program.stmts:
                 self.exec_stmt(stmt, self.global_env)
-        except (ZdlRuntimeError, ZdlThrowable) as e:
-            self._attach_source(e, e.line)
+        except ZdlError as e:
+            self._attach_source(e, stmt)
             raise
 
     def exec_block(self, stmts, env):
         try:
             for stmt in stmts:
                 self.exec_stmt(stmt, env)
-        except (ZdlRuntimeError, ZdlThrowable) as e:
-            self._attach_source(e, e.line)
+        except ZdlError as e:
+            self._attach_source(e, stmt)
             raise
 
-    def _attach_source(self, error, line):
-        if (error.source_line is None and line
-                and 0 < line <= len(self.source_lines)):
-            error.source_line = self.source_lines[line - 1]
-            error.refresh()
-        return error
+    def _attach_source(self, error, stmt):
+        if (error.filename is None and error.line is None
+                and isinstance(error, ZdlRuntimeError)):
+            error.locate(stmt.line, stmt.col)
+        error.attach(self.filename, self.source)
 
     def _all_visible_names(self, env):
         names = []
@@ -892,12 +934,12 @@ class Evaluator:
             value = self.eval_expr(stmt.value, env)
             try:
                 target[index] = value
-            except (TypeError, IndexError, KeyError) as e:
+            except (TypeError, IndexError, KeyError, ValueError) as e:
                 raise ZdlRuntimeError(
                     f"{type(e).__name__}: {e}", stmt.line, stmt.col,
                 )
         elif isinstance(stmt, ast.FnDef):
-            fn = Function(stmt.name, stmt.params, stmt.body, env)
+            fn = Function(stmt.name, stmt.params, stmt.body, env, self)
             env.define(stmt.name, fn, mutable=False)
         elif isinstance(stmt, ast.ReturnStmt):
             val = None if stmt.value is None else self.eval_expr(stmt.value, env)
@@ -942,14 +984,14 @@ class Evaluator:
             val = self.eval_expr(stmt.value, env)
             try:
                 current = target[index]
-            except (TypeError, IndexError, KeyError) as e:
+            except (TypeError, IndexError, KeyError, ValueError) as e:
                 raise ZdlRuntimeError(f"{type(e).__name__}: {e}",
                                       stmt.line, stmt.col)
             new_val = self._apply_binop(stmt.op[:-1], current, val,
                                         stmt.line, stmt.col)
             try:
                 target[index] = new_val
-            except (TypeError, IndexError, KeyError) as e:
+            except (TypeError, IndexError, KeyError, ValueError) as e:
                 raise ZdlRuntimeError(f"{type(e).__name__}: {e}",
                                       stmt.line, stmt.col)
         elif isinstance(stmt, ast.AugAttrAssignStmt):
@@ -1020,10 +1062,17 @@ class Evaluator:
                 env.set(name, val, stmt.line, stmt.col)
 
     def _exec_import(self, stmt, env):
+        if isinstance(stmt, ast.ImportStmt) and not stmt.alias and "." in stmt.module_path:
+            module = self.module_loader.load_package(stmt.module_path,
+                                                     stmt.line, stmt.col)
+            name = stmt.module_path.split(".")[0]
+            # `import a.b` ve `import a.c` aynı `a`'yı paylaşır
+            if name not in env.values or env.values[name][0] is not module:
+                env.define(name, module, mutable=False)
+            return
         module = self.module_loader.load(stmt.module_path, stmt.line, stmt.col)
         if isinstance(stmt, ast.ImportStmt):
-            name = stmt.alias or stmt.module_path.split(".")[0]
-            env.define(name, module, mutable=False)
+            env.define(stmt.alias or stmt.module_path, module, mutable=False)
             return
         for name, alias in stmt.items:
             if name not in module.attrs:
@@ -1201,18 +1250,25 @@ class Evaluator:
             raise ZdlRuntimeError(
                 f"property '{prop.name}' has no setter", line, col,
             )
+        owner = self._property_owner(instance, prop)
         fn = Function(f"{prop.name}.setter", ["self"] + list(prop.setter_params),
-                      prop.setter, instance.cls.closure,
-                      defining_class=instance.cls)
+                      prop.setter, owner.closure, owner.evaluator,
+                      defining_class=owner)
         self._call_function(fn, [instance, value], line, col)
+
+    def _property_owner(self, instance, prop):
+        """Property'yi tanımlayan sınıf (alt sınıflar kopyasını taşır)."""
+        return next(c for c in reversed(instance.cls.mro)
+                    if c.properties.get(prop.name) is prop)
 
     def _property_value(self, instance, prop, line, col):
         if prop.getter is None:
             raise ZdlRuntimeError(
                 f"property '{prop.name}' has no getter", line, col,
             )
-        fn = Function(prop.name, ["self"], prop.getter, instance.cls.closure,
-                      defining_class=instance.cls)
+        owner = self._property_owner(instance, prop)
+        fn = Function(prop.name, ["self"], prop.getter, owner.closure,
+                      owner.evaluator, defining_class=owner)
         return self._call_function(fn, [instance], line, col)
 
     def _exec_attr_assign(self, stmt, env):
@@ -1240,7 +1296,7 @@ class Evaluator:
             index = self.eval_expr(target_expr.index, env)
             try:
                 del target[index]
-            except (TypeError, IndexError, KeyError) as e:
+            except (TypeError, IndexError, KeyError, ValueError) as e:
                 raise ZdlRuntimeError(f"{type(e).__name__}: {e}",
                                       target_expr.line, target_expr.col)
             return
@@ -1291,7 +1347,9 @@ class Evaluator:
         if isinstance(expr, ast.DictLit):
             result = {}
             for key_node, val_node in expr.entries:
-                result[self.eval_expr(key_node, env)] = self.eval_expr(val_node, env)
+                key = self.eval_expr(key_node, env)
+                self._check_key(key, key_node)
+                result[key] = self.eval_expr(val_node, env)
             return result
         if isinstance(expr, ast.ListComp):
             generators = expr.generators or [(expr.var, expr.iterable)]
@@ -1300,10 +1358,13 @@ class Evaluator:
                         generators, expr.cond, env, expr.line, expr.col,
                     )]
         if isinstance(expr, ast.DictComp):
-            return {self.eval_expr(expr.key, e): self.eval_expr(expr.value, e)
-                    for e in self._comp_environments(
-                        expr.generators, expr.cond, env, expr.line, expr.col,
-                    )}
+            result = {}
+            for e in self._comp_environments(
+                    expr.generators, expr.cond, env, expr.line, expr.col):
+                key = self.eval_expr(expr.key, e)
+                self._check_key(key, expr.key)
+                result[key] = self.eval_expr(expr.value, e)
+            return result
         if isinstance(expr, ast.SuperExpr):
             if not self._current_class_stack:
                 raise ZdlRuntimeError(
@@ -1348,7 +1409,7 @@ class Evaluator:
             index = self.eval_expr(expr.index, env)
             try:
                 return target[index]
-            except (IndexError, KeyError, TypeError) as e:
+            except (IndexError, KeyError, TypeError, ValueError) as e:
                 raise ZdlRuntimeError(
                     f"{type(e).__name__}: {e}", expr.line, expr.col,
                 )
@@ -1403,8 +1464,15 @@ class Evaluator:
             return self.eval_expr(expr.then if self._truthy(cond) else expr.else_, env)
         if isinstance(expr, ast.Lambda):
             return Function(None, expr.params,
-                            [ast.ReturnStmt(value=expr.body)], env)
+                            [ast.ReturnStmt(value=expr.body, line=expr.line,
+                                            col=expr.col)], env, self)
         raise ZdlRuntimeError(f"Unknown expression: {type(expr).__name__}")
+
+    def _check_key(self, key, node):
+        try:
+            hash(key)
+        except TypeError as e:
+            raise ZdlRuntimeError(f"TypeError: {e}", node.line, node.col)
 
     def _comp_environments(self, generators, cond, env, line, col):
         def recurse(idx, cur_env):
@@ -1452,7 +1520,10 @@ class Evaluator:
                 result = self._call_function(method, [v])
                 if isinstance(result, str):
                     return result
-        return str(v)
+        try:
+            return str(v)
+        except ValueError as e:  # Python'un int basamak sınırı
+            raise ZdlRuntimeError(f"ValueError: {e}")
 
     def _process_escapes(self, s):
         result = []
@@ -1518,7 +1589,8 @@ class Evaluator:
             if op == ">=": return l >= r
             if op == "in": return l in r
             if op == "not in": return l not in r
-        except (TypeError, ZeroDivisionError, ValueError, OverflowError) as e:
+        except (TypeError, ZeroDivisionError, ValueError, OverflowError,
+                RecursionError) as e:
             hint = None
             if isinstance(e, TypeError) and op == "+":
                 hint = (f"cannot add {type(l).__name__} and {type(r).__name__}; "
@@ -1532,10 +1604,13 @@ class Evaluator:
 
     def _eval_unaryop(self, expr, env):
         v = self.eval_expr(expr.operand, env)
-        if expr.op == "-":
-            return -v
-        if expr.op == "+":
-            return +v
+        try:
+            if expr.op == "-":
+                return -v
+            if expr.op == "+":
+                return +v
+        except TypeError as e:
+            raise ZdlRuntimeError(f"TypeError: {e}", expr.line, expr.col)
         if expr.op == "not":
             return not self._truthy(v)
         raise ZdlRuntimeError(f"Unknown unary operator: {expr.op}")

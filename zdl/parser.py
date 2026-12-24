@@ -1,4 +1,4 @@
-from .tokens import TokenType
+from .tokens import Token, TokenType
 from . import ast_nodes as ast
 from .errors import ZdlSyntaxError
 
@@ -8,6 +8,8 @@ class Parser:
         self.tokens = tokens
         self.pos = 0
         self._in_interpolation = False
+        self._in_fn = False
+        self._in_loop = False
 
     def peek(self, offset=0):
         i = self.pos + offset
@@ -42,12 +44,25 @@ class Parser:
         while self.check(TokenType.NEWLINE):
             self.advance()
 
+    def _end_stmt(self):
+        """Deyim satır sonuyla biter; bloklu deyimler zaten DEDENT ile bitmiştir."""
+        if (self.tokens[self.pos - 1].type != TokenType.DEDENT
+                and not self.check(TokenType.DEDENT)
+                and not self.check(TokenType.EOF)):
+            self.expect(TokenType.NEWLINE)
+        self.consume_newlines()
+
     def parse_program(self):
         stmts = []
         self.consume_newlines()
-        while not self.check(TokenType.EOF):
-            stmts.append(self.parse_stmt())
-            self.consume_newlines()
+        try:
+            while not self.check(TokenType.EOF):
+                stmts.append(self.parse_stmt())
+                self._end_stmt()
+        except RecursionError:
+            tok = self.peek()
+            raise ZdlSyntaxError("Code is nested too deeply",
+                                 tok.line, tok.col) from None
         return ast.Program(stmts=stmts)
 
     def parse_stmt(self):
@@ -72,6 +87,9 @@ class Parser:
             return self.parse_while()
         if tok.type == TokenType.FOR:
             return self.parse_for()
+        if (tok.type in (TokenType.BREAK, TokenType.CONTINUE)
+                and not self._in_loop):
+            raise ZdlSyntaxError(f"'{tok.value}' outside loop", tok.line, tok.col)
         if tok.type == TokenType.BREAK:
             self.advance()
             return ast.BreakStmt(line=tok.line, col=tok.col)
@@ -290,12 +308,14 @@ class Parser:
         params = self.parse_params()
         self.expect(TokenType.RPAREN)
         self.expect(TokenType.COLON)
-        body = self.parse_block()
+        body = self._parse_fn_block()
         return ast.FnDef(name=name_tok.value, params=params, body=body,
                          line=tok.line, col=tok.col)
 
     def parse_return(self):
         tok = self.expect(TokenType.RETURN)
+        if not self._in_fn:
+            raise ZdlSyntaxError("'return' outside function", tok.line, tok.col)
         if (self.check(TokenType.NEWLINE)
                 or self.check(TokenType.DEDENT)
                 or self.check(TokenType.EOF)):
@@ -327,7 +347,7 @@ class Parser:
         tok = self.expect(TokenType.WHILE)
         cond = self.parse_expr()
         self.expect(TokenType.COLON)
-        body = self.parse_block()
+        body = self._parse_loop_block()
         return ast.WhileStmt(cond=cond, body=body,
                              line=tok.line, col=tok.col)
 
@@ -339,7 +359,7 @@ class Parser:
         self.expect(TokenType.IN)
         iterable = self.parse_expr()
         self.expect(TokenType.COLON)
-        body = self.parse_block()
+        body = self._parse_loop_block()
         return ast.ForStmt(var=vars_[0], vars=vars_, iterable=iterable,
                            body=body, line=tok.line, col=tok.col)
 
@@ -352,6 +372,19 @@ class Parser:
             params.append(self.expect(TokenType.IDENT).value)
         return params
 
+    def _parse_fn_block(self):
+        saved = self._in_fn, self._in_loop
+        self._in_fn, self._in_loop = True, False
+        body = self.parse_block()
+        self._in_fn, self._in_loop = saved
+        return body
+
+    def _parse_loop_block(self):
+        saved, self._in_loop = self._in_loop, True
+        body = self.parse_block()
+        self._in_loop = saved
+        return body
+
     def parse_block(self):
         self.expect(TokenType.NEWLINE)
         self.expect(TokenType.INDENT)
@@ -359,7 +392,7 @@ class Parser:
         self.consume_newlines()
         while not self.check(TokenType.DEDENT) and not self.check(TokenType.EOF):
             stmts.append(self.parse_stmt())
-            self.consume_newlines()
+            self._end_stmt()
         self.expect(TokenType.DEDENT)
         return stmts
 
@@ -826,11 +859,15 @@ class Parser:
                 if depth == 0:
                     expr_src = self._unescape_for_expr(content[expr_start:i])
                     from .lexer import Lexer
-                    sub_tokens = Lexer(expr_src).tokenize()
-                    sub_parser = Parser(sub_tokens)
+                    # Boşluk dolgusu, token'lara dosyadaki gerçek sütunu verir
+                    sub_lexer = Lexer("")
+                    sub_lexer._tokenize_line(" " * (tok.col + expr_start) + expr_src,
+                                             tok.line)
+                    sub_parser = Parser(sub_lexer.tokens + [
+                        Token(TokenType.EOF, None, tok.line, tok.col + i + 1)])
                     sub_parser._in_interpolation = True
-                    sub_parser.consume_newlines()
                     expr = sub_parser.parse_expr()
+                    sub_parser.expect(TokenType.EOF)
                     parts.append(expr)
                     in_expr = False
                     i += 1
@@ -875,7 +912,7 @@ class Parser:
         self.consume_newlines()
         while not self.check(TokenType.DEDENT) and not self.check(TokenType.EOF):
             stmts.append(self.parse_class_stmt())
-            self.consume_newlines()
+            self._end_stmt()
         self.expect(TokenType.DEDENT)
         return stmts
 
@@ -911,14 +948,14 @@ class Parser:
             if cur.type == TokenType.IDENT and cur.value == "get" and self.peek(1).type == TokenType.COLON:
                 self.advance()
                 self.advance()
-                getter = self.parse_block()
+                getter = self._parse_fn_block()
             elif cur.type == TokenType.IDENT and cur.value == "set" and self.peek(1).type == TokenType.LPAREN:
                 self.advance()
                 self.expect(TokenType.LPAREN)
                 setter_params = self.parse_params()
                 self.expect(TokenType.RPAREN)
                 self.expect(TokenType.COLON)
-                setter = self.parse_block()
+                setter = self._parse_fn_block()
             else:
                 raise ZdlSyntaxError(
                     "Expected 'get:' or 'set(...):' in property",

@@ -122,11 +122,19 @@ python main.py program.zd   # dosya çalıştır
 python -m zdl               # aynı etki
 ```
 
+### Python olmadan (tek dosyalık paket)
+
+GitHub buraxılışlarından `zdl.exe` (Windows) veya `zdl` (Linux/macOS)
+paketini indirip çalıştırın — Python gerekmez. Kaynaktan derleme ve paket
+içi modül yolları için bkz. [INSTALL.md](INSTALL.md).
+
 ### Gereksinimler
 
-- **Python 3.8+** (standart kütüphane yeterli)
+- Kaynak koddan: **Python 3.8+** (standart kütüphane yeterli)
 - **Hiçbir dış bağımlılık yok** — sadece Python stdlib
+- Paket derlemek için isteğe bağlı: `pip install -e ".[build]"` (PyInstaller)
 - Platform: Linux, macOS, Windows (test edilen: CachyOS Linux)
+- Dil kuralları: [SPEC.md](SPEC.md)
 
 ---
 
@@ -280,7 +288,8 @@ from utils import topla as add, PI
 print(u.topla(3, 4), add(5, 6), PI)
 ```
 
-`import pack.utils` → `pack/utils.zd`; `import pack` → `pack/__init__.zd`.
+`import pack.utils` → `pack/utils.zd` (`pack.utils.ad` ile erişilir);
+`import pack` → `pack/__init__.zd`.
 Modüller önbelleğe alınır ve döngüsel import engellenir.
 
 ### Dosya I/O, `os`, `sys`, `json`
@@ -1422,6 +1431,20 @@ pozitif
 
 Aynı `Evaluator` tüm oturum boyunca yaşar — `let`, `fn`, `class` tanımları hatırlanır. `.reset` ile sıfırlanır.
 
+### Geliştirme ve Kitabxana Komutları
+
+| Komut | Açıklama |
+|-------|----------|
+| `zdl run file.zd [args...]` | Programı çalıştır (`zdl file.zd` kısa yolu) |
+| `zdl check file.zd...` | Çalıştırmadan sözdizimi + tanımsız isim kontrolü |
+| `zdl test [path]` | `unittest` + `.zd` test dosyalarını çalıştır |
+| `zdl fmt file.zd [--check]` | Girintiyi 4 boşluğa normalize et |
+| `zdl pack <dir>` | `.zdlib` ZIP paketi oluştur |
+| `zdl add github:user/repo@1.2.0` | Sabit sürümden paket ekle (`zdl.lock` + SHA256) |
+| `zdl install` / `remove` / `list` / `publish` | Bağımlılık yönetimi |
+
+Ayrıntılar: [SPEC.md](SPEC.md) §11–12 ve [INSTALL.md](INSTALL.md).
+
 ---
 
 ## Örnek Programlar
@@ -1607,9 +1630,13 @@ zdl-lang/
 │   └── __main__.py         # `python -m zdl` için
 ├── examples/               # Örnek .zd dosyaları (phase2–20, utils.zd)
 ├── tests/                  # unittest regresyon paketi
+├── scripts/build.py        # PyInstaller derleme betiği
+├── zdl.spec                # PyInstaller tek dosya spec
 ├── main.py                 # Geriye dönük uyumluluk
 ├── pyproject.toml          # Paketleme
 ├── README.md
+├── SPEC.md                 # Dil şartnamesi
+├── INSTALL.md              # Kurulum ve paketleme rehberi
 ├── DESIGN.md               # İlk tasarım notları
 ├── PLAN.md                 # v0.2.0 geliştirme planı
 ├── CHANGELOG.md            # Sürüm geçmişi

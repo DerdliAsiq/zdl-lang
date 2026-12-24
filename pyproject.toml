@@ -12,6 +12,9 @@ license = {text = "MIT"}
 authors = [{name = "ZeroDay Club"}]
 keywords = ["language", "interpreter", "education", "python"]
 
+[project.optional-dependencies]
+build = ["pyinstaller>=6.0"]
+
 [project.scripts]
 zdl = "zdl.cli:main"
 

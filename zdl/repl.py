@@ -4,10 +4,7 @@ from . import __version__
 from .lexer import Lexer
 from .parser import Parser
 from .evaluator import Evaluator, BuiltinFunction, ErrorClass, Module
-from .errors import (
-    ZdlError, ZdlRuntimeError,
-    ReturnSignal, BreakSignal, ContinueSignal, ZdlThrowable,
-)
+from .errors import ZdlError, ZdlThrowable
 
 
 HELP_TEXT = """
@@ -139,13 +136,5 @@ class Repl:
                     self.ev.exec_stmt(stmt, self.ev.global_env)
         except ZdlThrowable as e:
             print(f"Uncaught {e.type_name}: {e.message}", file=sys.stderr)
-        except ReturnSignal:
-            print("Error: 'return' outside function", file=sys.stderr)
-        except BreakSignal:
-            print("Error: 'break' outside loop", file=sys.stderr)
-        except ContinueSignal:
-            print("Error: 'continue' outside loop", file=sys.stderr)
-        except ZdlRuntimeError as e:
-            print(f"{e}", file=sys.stderr)
         except ZdlError as e:
             print(f"{e}", file=sys.stderr)

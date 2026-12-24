@@ -47,7 +47,8 @@ class Lexer:
                 indent_str = line[: len(line) - len(stripped)]
                 if "\t" in indent_str:
                     raise ZdlSyntaxError(
-                        f"Tab karakteri girinti için yasak (satır {lineno}). Boşluk kullan."
+                        "Tabs are not allowed for indentation; use spaces",
+                        lineno, indent_str.index("\t") + 1,
                     )
                 self._handle_indent(len(indent_str), lineno)
 
@@ -82,7 +83,7 @@ class Lexer:
                 self.indent_stack.pop()
                 self.tokens.append(Token(TokenType.DEDENT, indent, lineno, 1))
             if self.indent_stack[-1] != indent:
-                raise ZdlSyntaxError(f"Tutarsız girinti (satır {lineno})")
+                raise ZdlSyntaxError("Inconsistent indentation", lineno, indent + 1)
 
     def _last_token_is_pipe(self) -> bool:
         return bool(self.tokens) and self.tokens[-1].type == TokenType.PIPE
@@ -117,7 +118,7 @@ class Lexer:
                 break
 
             # Sayı
-            if ch.isdigit():
+            if ch.isdecimal():
                 i = self._read_number(line, i, lineno)
                 continue
 
@@ -201,26 +202,30 @@ class Lexer:
                 elif ch in ")]}":
                     self.paren_depth -= 1
                     if self.paren_depth < 0:
-                        raise ZdlSyntaxError(f"Eşleşmeyen '{ch}' (satır {lineno}:{col})")
+                        raise ZdlSyntaxError(f"Unmatched '{ch}'", lineno, col)
                 i += 1
                 continue
 
-            raise ZdlSyntaxError(f"Beklenmeyen karakter {ch!r} (satır {lineno}:{col})")
+            raise ZdlSyntaxError(f"Unexpected character {ch!r}", lineno, col)
 
     def _read_number(self, line: str, i: int, lineno: int) -> int:
         start = i
         col = i + 1
         n = len(line)
-        while i < n and line[i].isdigit():
+        while i < n and line[i].isdecimal():
             i += 1
         # Float: sadece nokta + rakam varsa
-        if i < n and line[i] == "." and i + 1 < n and line[i + 1].isdigit():
+        if i < n and line[i] == "." and i + 1 < n and line[i + 1].isdecimal():
             i += 1
-            while i < n and line[i].isdigit():
+            while i < n and line[i].isdecimal():
                 i += 1
             self.tokens.append(Token(TokenType.FLOAT, float(line[start:i]), lineno, col))
         else:
-            self.tokens.append(Token(TokenType.INT, int(line[start:i]), lineno, col))
+            try:
+                value = int(line[start:i])
+            except ValueError:  # Python'un int basamak sınırı
+                raise ZdlSyntaxError("Number literal is too long", lineno, col)
+            self.tokens.append(Token(TokenType.INT, value, lineno, col))
         return i
 
     def _read_string(self, line: str, i: int, lineno: int) -> int:
@@ -235,7 +240,7 @@ class Lexer:
             else:
                 i += 1
         if i >= n:
-            raise ZdlSyntaxError(f"Kapanmayan string (satır {lineno}:{col})")
+            raise ZdlSyntaxError("Unterminated string", lineno, col)
         content = line[start:i]
         i += 1
         self.tokens.append(Token(TokenType.STRING, content, lineno, col))

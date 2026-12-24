@@ -1,0 +1,75 @@
+# ZDL Kurulum Rehberi
+
+## 1. Python gerektirmeyen paket (önerilen son kullanıcı yolu)
+
+GitHub buraxılışlarından işletim sisteminize uygun tek dosyalık paketi indirin:
+
+| Platform | Dosya |
+|----------|-------|
+| Windows | `zdl.exe` |
+| Linux | `zdl` |
+| macOS | `zdl` |
+
+Python kurulumu **gerekmez**; Python çalışma zamanı paketin içindedir.
+
+```bash
+zdl --version
+zdl run main.zd
+zdl main.zd          # kısa yol
+```
+
+Paket kaynak koddan derlendiğinde `PyInstaller` kullanılır (aşağıya bakın).
+
+## 2. Kaynak koddan (geliştirici)
+
+Gereksinim: **Python 3.8+**, harici bağımlılık yok.
+
+```bash
+git clone https://github.com/DerdliAsiq/zdl-lang.git
+cd zdl-lang
+python main.py --version
+python -m unittest discover -s tests -v
+```
+
+İsteğe bağlı olarak konsol komutu:
+
+```bash
+pip install -e .
+zdl --help
+```
+
+## 3. Python'sız paket üretme (PyInstaller)
+
+```bash
+pip install -e ".[build]"
+python scripts/build.py
+```
+
+Betik `zdl.spec` ile `dist/zdl` (Windows'ta `dist/zdl.exe`) üretir ve
+`--version` + `run examples/demo.zd` duman testlerini çalıştırır.
+Dağıtım için Windows, Linux ve macOS üzerinde ayrı ayrı derleyin ve her
+paketi kendi işletim sisteminde test edin.
+
+### Paketlenmiş sürümde modül ve kitabxana yolları
+
+`import` arama sırası (`SPEC.md` §11):
+
+1. Çalıştırılan `.zd` dosyasının dizini
+2. Geçerli çalışma dizini
+3. Proje kökündeki `.zdl/lib/<paket>/src/` (`.zdlib` ile kurulan kitabxanalar)
+4. `sys._MEIPASS` (PyInstaller tek dosya paketinin geçici çıkarma dizini)
+
+Kullanıcı `.zd` dosyaları ve `.zdl/lib/` klasörü çalışma dizininde kalır;
+paket güncellense bile kaynak kodlarınız kaybolmaz.
+
+## 4. Kitabxana paketleri (.zdlib)
+
+```bash
+zdl pack mylib/                             # mylib-1.2.0.zdlib üretir
+zdl add github:istifadeci/json-tools@1.2.0  # sabit sürüm + SHA256
+zdl install                                 # zdl.toml bağımlılıkları
+zdl list
+zdl remove json-tools
+```
+
+Ayrıntılar: `SPEC.md` §11–12 ve `PLAN.md` kitabxana bölümü.

@@ -132,6 +132,132 @@ class CoreRegressionTests(unittest.TestCase):
             run_zdl("for a, b in [1, 2]:\n    print(a)\n")
 
 
+class ErrorReportingTests(unittest.TestCase):
+    def _error(self, source, cls=ZdlError, **kwargs):
+        with self.assertRaises(cls) as ctx:
+            run_zdl(source, **kwargs)
+        return ctx.exception
+
+    def test_no_raw_python_errors(self):
+        for source in (
+            "let x = -'a'", "let d = {[1]: 2}", "let d = {[k]: k for k in [1]}",
+            "print([1, 2][::0])", "var l = [1, 2, 3]\nl[::2] = [1]",
+            "print('{10 ** 5000}')" if sys.version_info >= (3, 11) else "-'a'",
+            "fn f(n):\n    return f(n + 1)\nf(0)",
+        ):
+            with self.subTest(source=source):
+                self.assertIsNotNone(self._error(source, ZdlRuntimeError).line)
+        for source in ("print(2²)", "print(" + "(" * 5000 + "1" + ")" * 5000 + ")"):
+            with self.subTest(source=source[:20]):
+                self._error(source, ZdlSyntaxError)
+
+    def test_recursion_depth_not_reduced(self):
+        src = "fn f(n):\n    if n == 0:\n        return 0\n    return f(n - 1)\nprint(f(150))\n"
+        self.assertEqual(run_zdl(src), "0\n")
+
+    def test_control_flow_outside_its_block(self):
+        for source in (
+            "return 5", "break", "continue", "if true:\n    return 1",
+            "for i in 0..3:\n    fn f():\n        break\n    f()",
+        ):
+            with self.subTest(source=source):
+                self.assertIn("outside", str(self._error(source, ZdlSyntaxError)))
+        self.assertEqual(run_zdl(
+            "fn f():\n    for i in 0..5:\n        if i == 1:\n            continue\n"
+            "        if i == 3:\n            return i\nprint(f())\n"), "3\n")
+
+    def test_statements_must_be_on_separate_lines(self):
+        for source in ("let x = 1 let y = 2", "print(1) print(2)",
+                       "if true:\n    print(1) print(2)"):
+            with self.subTest(source=source):
+                self.assertIn("Expected NEWLINE", str(self._error(source, ZdlSyntaxError)))
+
+    def test_interpolation_errors(self):
+        self._error("let a = 1\nprint('{a b}')", ZdlSyntaxError)
+        for source, col in (("\n\nprint('x {yok}')", 11), ("\n\nprint('{1 + yok}')", 13)):
+            err = self._error(source, ZdlRuntimeError)
+            self.assertEqual((err.line, err.col), (3, col))
+        self.assertEqual(run_zdl("let a = 1\nprint('{ a }')"), "1\n")
+
+    def test_lexer_errors_have_position(self):
+        for source, line, col in (
+            ("let a = 1\nlet s = 'abc", 2, 9), ("let a = 1 ? 2", 1, 11),
+            ("print(1))", 1, 9), ("if true:\n\tprint(1)", 2, 1),
+            ("if true:\n    print(1)\n  print(2)", 3, 3),
+        ):
+            with self.subTest(source=source):
+                err = self._error(source, ZdlSyntaxError)
+                self.assertEqual((err.line, err.col), (line, col))
+
+    def test_redefinition_has_line(self):
+        err = self._error("let x = 1\nlet x = 2", ZdlRuntimeError)
+        self.assertEqual(err.line, 2)
+        self.assertIn("2 | let x = 2", str(err))
+
+
+class ModuleTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = tmp.name
+
+    def _write(self, rel, text):
+        path = os.path.join(self.base, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def _run(self, source):
+        return run_zdl(source, filename="main.zd", search_paths=[self.base])
+
+    def test_errors_point_to_defining_file(self):
+        path = self._write("m.zd", "fn boom():\n    return 1 / 0\n"
+                                   "let lam = fn(x): x / 0\n"
+                                   "class A:\n    property p:\n        get:\n"
+                                   "            return 1 / 0\n")
+        bad = self._write("bad.zd", "let a = 1\nlet b = = 2\n")
+        for source, file, line, text in (
+            ("import m\n\nm.boom()", path, 2, "return 1 / 0"),
+            ("import m\n\nm.lam(1)", path, 3, "let lam"),
+            ("from m import A\nclass B(A):\n    let k = 1\nB().p", path, 7, "return 1 / 0"),
+            ("import m\n\nm.boom(1)", "main.zd", 3, "m.boom(1)"),
+            ("import bad", bad, 2, "let b = = 2"),
+        ):
+            with self.subTest(source=source):
+                with self.assertRaises(ZdlError) as ctx:
+                    self._run(source)
+                err = ctx.exception
+                self.assertEqual((os.path.realpath(err.filename) if file != "main.zd"
+                                  else err.filename, err.line),
+                                 (os.path.realpath(file) if file != "main.zd" else file, line))
+                self.assertIn(text, err.source_line)
+
+    def test_inherited_property_uses_its_own_module(self):
+        self._write("m.zd", "let K = 7\nclass A:\n    property p:\n        get:\n"
+                            "            return K\n")
+        self.assertEqual(self._run(
+            "from m import A\nclass B(A):\n    let k = 1\nprint(B().p)"), "7\n")
+
+    def test_dotted_import(self):
+        self._write("ns/a.zd", "let A = 1\n")
+        self._write("ns/b.zd", "let B = 2\n")
+        self._write("pack/__init__.zd", "import pack.utils\nlet V = pack.utils.A + 1\n")
+        self._write("pack/utils.zd", "let A = 3\n")
+        self.assertEqual(self._run(
+            "import ns.a\nimport ns.b\nimport pack\nimport pack.utils\n"
+            "import pack.utils as u\n"
+            "print(ns.a.A, ns.b.B, pack.V, pack.utils.A, u.A)"), "1 2 4 3 3\n")
+        with self.assertRaises(ZdlRuntimeError):
+            self._run("import ns.yok")
+
+    def test_unreadable_module(self):
+        with open(os.path.join(self.base, "bin.zd"), "wb") as f:
+            f.write(b"\xff\xfe")
+        with self.assertRaisesRegex(ZdlRuntimeError, "cannot read module"):
+            self._run("import bin")
+
+
 class V02FeatureTests(unittest.TestCase):
     def test_assert(self):
         out = run_zdl(
@@ -225,7 +351,7 @@ class V02FeatureTests(unittest.TestCase):
         self.assertEqual(out, "6 25\n9\n")
 
     def test_import_and_modules(self):
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as base:
+        with tempfile.TemporaryDirectory() as base:
             os.makedirs(os.path.join(base, "pack"))
             with open(os.path.join(base, "utils.zd"), "w") as f:
                 f.write("fn add(a, b):\n    return a + b\nlet PI = 3\n")
@@ -248,7 +374,7 @@ class V02FeatureTests(unittest.TestCase):
 
     def test_file_io_os_sys_json(self):
         cwd = os.getcwd()
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as base:
+        with tempfile.TemporaryDirectory() as base:
             try:
                 os.chdir(base)
                 out = run_zdl(

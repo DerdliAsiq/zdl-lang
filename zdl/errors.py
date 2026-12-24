@@ -5,6 +5,7 @@ class ZdlError(Exception):
         self.col = col
         self.source_line = source_line
         self.hint = hint
+        self.filename = None
         super().__init__(self._format())
 
     def _format(self):
@@ -19,6 +20,22 @@ class ZdlError(Exception):
 
     def refresh(self):
         self.args = (self._format(),)
+
+    def locate(self, line, col):
+        """Konumsuz üretilmiş hataya satır ve sütun verir."""
+        self.line = line
+        self.col = col
+        self.msg += f" (line {line}, col {col})"
+
+    def attach(self, filename, source):
+        """Hatanın çıktığı dosyayı ve kaynak satırını bağlar; ilk bağlayan kazanır."""
+        if self.filename is not None:
+            return
+        self.filename = filename
+        lines = (source or "").split("\n")
+        if self.source_line is None and self.line and self.line <= len(lines):
+            self.source_line = lines[self.line - 1]
+        self.refresh()
 
 
 class ZdlSyntaxError(ZdlError):

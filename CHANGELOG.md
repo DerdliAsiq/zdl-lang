@@ -2,6 +2,46 @@
 
 ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- `SPEC.md` — yazılı ZDL dil şartnamesi (sözcük bilgisi, tipler, öncelik,
+  kapsam, OOP, hata ve modül kuralları, CLI)
+- CLI alt komutları: `zdl run`, `zdl check`, `zdl test`, `zdl fmt`
+- `zdl check` ile çalıştırmadan sözdizimi ve tanımsız isim + öneri kontrolü
+- `zdl fmt` ile 4 boşluk girinti / boş satır / trailing whitespace normalizasyonu
+- `.zdlib` kitabxana sistemi: `zdl pack`, `zdl add github:user/repo@1.2.0`,
+  `zdl install`, `zdl remove`, `zdl list`, `zdl publish`, `zdl.toml` ve
+  `zdl.lock` (SHA256), güvenli ZIP çıkarma ve `import` entegrasyonu
+- PyInstaller tek dosya paketleme (`zdl.spec`, `scripts/build.py`,
+  `INSTALL.md`, `.[build]` extra)
+
+### Changed
+- Her deyim ayrı satırda olmalıdır; `let x = 1 let y = 2` artık sözdizimi hatasıdır
+- Fonksiyon dışında `return`, döngü dışında `break` / `continue` sözdizimi hatasıdır
+- `import pack.utils` artık `pack` adına paketi bağlar: `pack.utils.ad`
+  (önceden `pack.ad`); varsa `pack/__init__.zd` da çalıştırılır
+- `zdl check` birden çok dosya alır
+- Lexer hataları İngilizcedir; satır ve sütun taşır
+
+### Fixed
+- Ham Python hataları (`-"a"`, `{[1]: 2}`, `[1,2][::0]`, sonsuz özyineleme) kullanıcıya sızmaz
+- Modül içindeki hatalar modülün dosya adını ve satırını gösterir
+- `"{isim}"` içindeki hatalar gerçek satır ve sütunu gösterir; `"{a b}"` hata verir
+- Konumsuz hatalar (`already defined` gibi) deyimin satırını gösterir
+- Miras alınan property, tanımlandığı modülün isimlerini görür
+- `zdl test`, `sys.exit(0)` ile biten testi başarılı sayar
+- Kurulu paketler projenin alt klasörlerinden de bulunur
+- `zdl add` `1.0.0` etiketi yoksa `v1.0.0` etiketini dener
+- Klasör girdisi içeren `.zdlib` arşivleri kurulabilir
+- Paketin `zdl = ">=X.Y.Z"` koşulu kurulumda denetlenir
+- Python 3.11 öncesinde `zdl.toml` değerlerindeki `#` korunur
+- Paket adı doğrulanır: `../` içeren adlar `.zdl/lib` dışındaki klasörleri silemez
+- Kurulum ve testler sabit `/tmp/opencode` klasörüne bağlı değil
+- `zdl pack` gizli dosyaları (`.env` gibi) pakete koymaz
+- `zdl install` sürüm yükseltirken eski sürümün SHA256 değerini kullanmaz
+- `zdl add` / `zdl remove` `zdl.toml` içindeki yorumları ve listeleri korur
+
 ## [0.2.0] — 2026-12-24
 
 ### Added
