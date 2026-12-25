@@ -8,6 +8,8 @@ $quiet = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
 # Genişletilmemiş ham değer: %USERPROFILE% gibi girdiler bozulmamalı
 function UserPath { (Get-Item HKCU:\Environment).GetValue("Path", "", "DoNotExpandEnvironmentNames") }
 function Check($ok, $message) { if (-not $ok) { throw $message } else { "ok   $message" } }
+# Hata, GitHub'da çalışma sayfasında açıkça görünsün
+trap { "::error::$($_ -replace "`r?`n", ' ') (satır $($_.InvocationInfo.ScriptLineNumber))"; exit 1 }
 function Run($exe) {
     $p = Start-Process $exe $quiet -Wait -PassThru
     Check ($p.ExitCode -eq 0) "$(Split-Path $exe -Leaf) çıkış kodu 0"
@@ -34,8 +36,9 @@ cmd /c "zdl run yok.zd 2>nul"
 Check ($LASTEXITCODE -eq 1) "başlatıcı çıkış kodunu iletir"
 
 # Asıl iddia: kurulan ZDL, Python'dan hızlı
-python benchmarks\run.py --zdl "$app\zdl.exe" --min 1.0
-Check ($LASTEXITCODE -eq 0) "bütün hız testlerinde Python'dan hızlı"
+$speed = python benchmarks\run.py --zdl "$app\zdl.exe" --min 1.0 2>&1 | Out-String
+$speed
+Check ($LASTEXITCODE -eq 0) "bütün hız testlerinde Python'dan hızlı: $speed"
 
 Run "$app\unins000.exe"
 Check ((UserPath) -eq $before) "kaldırma PATH'i eski haline getirir"
