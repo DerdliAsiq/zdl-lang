@@ -57,6 +57,9 @@ class CheckerTests(unittest.TestCase):
             ("with open('a') as f:\n    print(f)\nprint(f)", "f"),
             ("@yok\nfn f():\n    return 1", "yok"),
             ("class A(Yok):\n    let k = 1", "Yok"),
+            ("fn f(a=yok):\n    pass", "yok"), ("try:\n    pass\ncatch Yok:\n    pass", "Yok"),
+            ("match 1:\n    case Yok(): pass", "Yok"), ("if true: let z = 1\nprint(z)", "z"),
+            ('let s = """a\n{yok:.2f}"""', "yok"),
         ):
             with self.subTest(source=source):
                 errors = check_source(source)
@@ -118,6 +121,18 @@ class FormatterTests(unittest.TestCase):
             "if true:\n    print('(')  # [\n    print(']')\n    let x = [\n   1,\n  ]\n    print(x)\n",
         )
         self.assertEqual(format_source(out), (out, False))
+
+    def test_multiline_strings_are_untouched(self):
+        src = ('if true:\n  let s = """a  \n\n\n\n\t  (x  \n # y\n """  \n  print(s)  \n'
+               "let t = '''  \n'''\n")
+        out, _ = format_source(src)
+        self.assertEqual(out, 'if true:\n    let s = """a  \n\n\n\n\t  (x  \n # y\n """  \n'
+                              "    print(s)\nlet t = '''  \n'''\n")
+        self.assertEqual(format_source(out), (out, False))
+
+    def test_inline_blocks_are_kept(self):
+        out, _ = format_source("if true:\n  if 1 < 2: print(1)\n  else: print(2)\nprint(3)\n")
+        self.assertEqual(out, "if true:\n    if 1 < 2: print(1)\n    else: print(2)\nprint(3)\n")
 
     def test_invalid_source_rejected(self):
         with self.assertRaises(ZdlSyntaxError):

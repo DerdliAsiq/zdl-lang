@@ -413,6 +413,31 @@ def type_name(v):
                 type(v).__name__.replace("Zdl", "").lower())
 
 
+def _same(a, b):
+    """`is`: aynı nesne. Sayı ve metinde Python'un önbelleğine bağlı kalmamak için değer."""
+    if isinstance(a, (int, float, str, BuiltinType)):
+        return type(a) is type(b) and a == b
+    return a is b
+
+
+def _iterate(iterable, line, col):
+    try:
+        iterator = iter(iterable)
+    except TypeError:
+        raise ZdlRuntimeError(f"'{to_string(iterable)}' is not iterable", line, col,
+                              type_name="TypeError")
+    return _guarded(iterator, line, col)
+
+
+def _guarded(iterator, line, col):
+    try:
+        yield from iterator
+    except ZdlError:
+        raise
+    except Exception as e:  # ör. gezilirken değişen sözlük, bozuk kodlamalı dosya
+        raise python_error(e, line, col)
+
+
 class Super:
     def __init__(self, instance, remaining):
         self.instance = instance
@@ -1243,11 +1268,7 @@ class Evaluator:
 
     def _exec_for(self, stmt, env):
         iterable = self.eval_expr(stmt.iterable, env)
-        try:
-            iterator = iter(iterable)
-        except TypeError:
-            raise ZdlRuntimeError(
-                f"'{iterable}' is not iterable", stmt.line, stmt.col, type_name="TypeError")
+        iterator = _iterate(iterable, stmt.line, stmt.col)
         names = stmt.vars or [stmt.var]
         for item in iterator:
             iter_env = Environment(parent=env)
@@ -1292,6 +1313,9 @@ class Evaluator:
             if value == pattern_value:
                 return {}
             return None
+        if isinstance(pattern, ast.ClassPattern):
+            expected = env.get(pattern.name, pattern.line, pattern.col, self)
+            return {} if self._builtin_isinstance([value, expected]) else None
         if isinstance(pattern, ast.RangePattern):
             if not isinstance(value, (int, float)):
                 return None
@@ -1529,6 +1553,14 @@ class Evaluator:
                 else:
                     out.append(self._to_string(self.eval_expr(part, env)))
             return "".join(out)
+        if isinstance(expr, ast.FormattedValue):
+            value = self.eval_expr(expr.expr, env)
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                value = to_string(value)
+            try:
+                return format(value, expr.spec)
+            except (ValueError, OverflowError) as e:
+                raise python_error(e, expr.line, expr.col)
         if isinstance(expr, ast.Ident):
             return env.get(expr.name, expr.line, expr.col, self)
         if isinstance(expr, ast.ListLit):
@@ -1670,11 +1702,7 @@ class Evaluator:
                 return
             var, iterable_node = generators[idx]
             iterable = self.eval_expr(iterable_node, cur_env)
-            try:
-                iterator = iter(iterable)
-            except TypeError:
-                raise ZdlRuntimeError(
-                    f"'{iterable}' is not iterable", line, col, type_name="TypeError")
+            iterator = _iterate(iterable, line, col)
             for item in iterator:
                 next_env = Environment(parent=cur_env)
                 if isinstance(var, list):
@@ -1759,6 +1787,13 @@ class Evaluator:
             if op == ">=": return l >= r
             if op == "in": return l in r
             if op == "not in": return l not in r
+            if op == "&": return l & r
+            if op == "|": return l | r
+            if op == "^": return l ^ r
+            if op == "<<": return l << r
+            if op == ">>": return l >> r
+            if op == "is": return _same(l, r)
+            if op == "is not": return not _same(l, r)
         except (TypeError, ZeroDivisionError, ValueError, OverflowError,
                 RecursionError) as e:
             hint = None
@@ -1778,6 +1813,8 @@ class Evaluator:
                 return -v
             if expr.op == "+":
                 return +v
+            if expr.op == "~":
+                return ~v
         except TypeError as e:
             raise python_error(e, expr.line, expr.col)
         if expr.op == "not":

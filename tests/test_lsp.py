@@ -132,6 +132,11 @@ class LspTests(unittest.TestCase):
         self._change("bilinmeyen.")
         self.assertEqual(self._labels(0, 11), set())
 
+    def test_inline_block_scope(self):
+        self._open("fn f(ic): return ic\nlet dis = 1\nprint(dis)")
+        self.assertFalse({"ic"} & self._labels(2, 6))
+        self.assertEqual(self._ask("definition", 0, 17)["range"]["start"]["character"], 5)
+
     def test_formatting(self):
         self._open("if true:\n  print(1)")
         edit, = self._ask("formatting")

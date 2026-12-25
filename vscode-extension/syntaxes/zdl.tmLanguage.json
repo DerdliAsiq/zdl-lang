@@ -6,6 +6,8 @@
     "code": {
       "patterns": [
         { "name": "comment.line.number-sign.zdl", "match": "#.*$" },
+        { "include": "#string-triple-double" },
+        { "include": "#string-triple-single" },
         { "include": "#string-double" },
         { "include": "#string-single" },
         { "include": "#expression" }
@@ -42,7 +44,7 @@
           "name": "keyword.control.zdl",
           "match": "\\b(if|elif|else|while|for|match|case|return|break|continue|import|from|as|try|catch|finally|throw|async|await|assert|del|with|pass)\\b"
         },
-        { "name": "keyword.operator.word.zdl", "match": "\\b(and|or|not|in)\\b" },
+        { "name": "keyword.operator.word.zdl", "match": "\\b(and|or|not|in|is)\\b" },
         { "name": "storage.type.zdl", "match": "\\b(let|var|fn|class|property)\\b" },
         { "name": "storage.modifier.zdl", "match": "\\b(pub|static)\\b" },
         { "name": "constant.language.zdl", "match": "\\b(true|false|none)\\b" },
@@ -56,16 +58,50 @@
           "match": "\\b(Error|OSError|FileNotFoundError|EOFError|OverflowError|ValueError|TypeError|RuntimeError|KeyError|IndexError|ZeroDivisionError|RangeError|AssertionError)\\b"
         },
         { "name": "punctuation.decorator.zdl", "match": "@" },
-        { "name": "constant.numeric.zdl", "match": "\\b\\d+(\\.\\d+)?\\b" },
+        { "name": "constant.numeric.zdl", "match": "\\b(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\\d[\\d_]*(\\.\\d[\\d_]*)?([eE][+-]?\\d+)?)\\b" },
         { "name": "entity.name.function.call.zdl", "match": "[\\p{L}_][\\p{L}\\p{N}_]*(?=\\()" },
         { "name": "variable.other.zdl", "match": "[\\p{L}_][\\p{L}\\p{N}_]*" },
-        { "name": "keyword.operator.zdl", "match": "\\|>|\\.\\.=?|->|[=!<>]=|\\*\\*|//|[-+*/%<>=|]" }
+        { "name": "keyword.operator.zdl", "match": "\\|>|\\.\\.=?|->|[=!<>]=|\\*\\*|//|<<|>>|[-+*/%<>=|&^~]" }
       ]
     },
     "escape": {
       "patterns": [
         { "name": "constant.character.escape.zdl", "match": "\\\\[nt\\\\\"']|\\{\\{|\\}\\}" },
         { "match": "\\\\." }
+      ]
+    },
+    "string-triple-double": {
+      "name": "string.quoted.triple.zdl",
+      "begin": "\"\"\"",
+      "end": "\"\"\"",
+      "patterns": [
+        { "include": "#escape" },
+        {
+          "name": "meta.interpolation.zdl",
+          "contentName": "source.zdl",
+          "begin": "\\{",
+          "end": "\\}|$",
+          "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.zdl" } },
+          "endCaptures": { "0": { "name": "punctuation.section.embedded.end.zdl" } },
+          "patterns": [{ "include": "#interpolation-double" }]
+        }
+      ]
+    },
+    "string-triple-single": {
+      "name": "string.quoted.triple.zdl",
+      "begin": "'''",
+      "end": "'''",
+      "patterns": [
+        { "include": "#escape" },
+        {
+          "name": "meta.interpolation.zdl",
+          "contentName": "source.zdl",
+          "begin": "\\{",
+          "end": "\\}|$",
+          "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.zdl" } },
+          "endCaptures": { "0": { "name": "punctuation.section.embedded.end.zdl" } },
+          "patterns": [{ "include": "#interpolation-single" }]
+        }
       ]
     },
     "string-double": {

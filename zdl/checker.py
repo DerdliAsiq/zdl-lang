@@ -35,6 +35,11 @@ class Scope:
         return None
 
 
+# Bloğu aynı satırda verebilen deyimler
+_INLINE = re.compile(r"\s*(if|elif|else|while|for|fn|with|try|catch|finally|case|class|pub|"
+                     r"static|get|set)\b")
+
+
 def _signature(node):
     parts = []
     for name in node.params:
@@ -88,6 +93,12 @@ class Analysis:
                 not self.lines[end].strip() or indent(self.lines[end]) >= width):
             end += 1
         return line, end, width
+
+    def _block_region(self, stmt):
+        text = self.lines[stmt.line - 1]
+        if _INLINE.match(text) and text[: stmt.col - 1].strip():
+            return stmt.line, stmt.line, 0  # `if x: print(x)`
+        return self._region(stmt.line)
 
     # ---------- isimler ----------
 
@@ -163,7 +174,7 @@ class Analysis:
 
     def _block(self, stmts, parent, names=(), exprs=(), region=None):
         """Yeni kapsam açar. `names`: [(isim, ayrıntı, satır, sütun)]."""
-        scope = Scope(parent, *(region or self._region(stmts[0].line)))
+        scope = Scope(parent, *(region or self._block_region(stmts[0])))
         self.scopes.append(scope)
         for item in names:
             self._declare(scope, *item)
@@ -221,6 +232,8 @@ class Analysis:
             return
         if isinstance(node, ast.Ident):
             self._use(node.name, node.line, node.col, scope)
+        elif isinstance(node, ast.ClassPattern):
+            self._use(node.name, node.line, node.col, scope)
         elif isinstance(node, (ast.AssignStmt, ast.AugAssignStmt)):
             self._use(node.name, node.line, node.col, scope)
             self._visit(node.value, scope)
@@ -258,6 +271,7 @@ class Analysis:
         elif isinstance(node, ast.MatchStmt):
             self._visit(node.value, scope)
             for case in node.cases:
+                self._visit(case.pattern, scope)
                 self._block(case.body, scope,
                             [(name, f"var {name}", line, col)
                              for name, line, col in self._pattern_names(case.pattern)],

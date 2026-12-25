@@ -57,6 +57,11 @@ class ExampleFileTests(unittest.TestCase):
                        "85 87.5 81.25\n5 [[5, 5], [5, 10]]\n[1, 3]\n6.0\n3.0\n1.414214\ndone"],
         "phase23.zd": ["Merhaba Ali! Merhaba Ayşe? Hey Can!\n[1] [2]\nSelam Ece!\na-b.\n",
                        "['armut', 'kivi', 'nar'] -5\n(1, 3) true true 2 2 (10, 20)\n[1, 2] true (0, 1)"],
+        "phase24.zd": ["1234.57 1,234.6 00042 25.6% [sol   ] [  orta  ]\nBirinci satır\n"
+                       "  girinti korunur, \"tırnak\" serbest\ntoplam: 3\n"
+                       "255 5 1000000 1500.0 2 7 4 -6 16\n"
+                       "['eksi bir', 'negatif', 'tam sayı', 'metin', 'boş', 'başka']\nbos is none\n"
+                       "0 1 2 \n2 Merhaba Dünya a | 5\nbir\niki\n[true, none]\ndone"],
         "tahmin.zd": ["Lütfen bir sayı yaz", "1 ile 100 arasında olmalı", "Bildin!"],
         "utils.zd": [],
     }
@@ -457,6 +462,88 @@ class V04FunctionTests(unittest.TestCase):
                     run_zdl(plain + source)
                 self.assertEqual(ctx.exception.type_name, "TypeError")
         self._fails("class E:\n    fn __eq__(self, o):\n        return true\nlet d = {E(): 1}", "__hash__")
+
+
+class V04SyntaxTests(unittest.TestCase):
+    def _fails(self, source, text, cls=ZdlSyntaxError):
+        with self.assertRaises(cls) as ctx:
+            run_zdl(source)
+        self.assertIn(text, str(ctx.exception))
+        return ctx.exception
+
+    def test_numbers(self):
+        self.assertEqual(run_zdl("print(0xff, 0B11, 0o17, 1_0, 2e3, 1.5E-2, 007, [x for x in 1..3])"),
+                         "255 3 15 10 2000.0 0.015 7 [1, 2]\n")
+        for bad in ("0x", "1_", "1__0", "1abc", "0b12", "1e", "2²"):
+            with self.subTest(number=bad):
+                self._fails(f"let x = {bad}", "Invalid number")
+
+    def test_operator_precedence_matches_python(self):
+        for expr in ("1 | 2 ^ 3 & 4 << 1 + 2 * 3", "~1 + 2", "10 - 3 - 2", "2 ** 3 ** 2", "-2 ** 2",
+                     "1 + 2 << 3 - 1", "7 & 3 == 3", "8 // 3 * 2 % 5", "100 >> 2 >> 1"):
+            with self.subTest(expr=expr):
+                self.assertEqual(run_zdl(f"print(({expr}) + 0)"), f"{(eval(expr)) + 0}\n")
+        self.assertEqual(run_zdl("var x = 6\nx |= 1\nx &= 5\nx <<= 2\nx >>= 1\nx ^= 1\nprint(x)\n"
+                                 "print([1, 2] |> len, 1 | 2 |> str, set([1]) | set([2]))"),
+                         "11\n2 3 {1, 2}\n")
+
+    def test_is(self):
+        self.assertEqual(run_zdl(
+            "let a = [1]\nlet b = a\nprint(a is b, a is [1], a is not [1], none is none, 1000 is 1000,"
+            " 1 is 1.0, true is 1, type(5) is int, not a is b)"),
+            "true false true true true false false true false\n")
+
+    def test_format_spec(self):
+        self.assertEqual(run_zdl(
+            "let d = {'k': 3.14159}\nlet l = [1, 2, 3]\n"
+            "print(\"{d['k']:.2f}|{l[0:2]}|{len(l):>3}|{none:>5}|{true:6}|{255:x}|{map(l, fn(x): x)}\")"),
+            "3.14|[1, 2]|  3| none|true  |ff|[1, 2, 3]\n")
+        self.assertEqual(self._fails("let x = 'a'\nprint('{x:.2z}')", "format", ZdlRuntimeError).line, 2)
+
+    def test_triple_quoted_strings(self):
+        self.assertEqual(run_zdl('let s = """a\n\n  "b" \'c\' # d\n\\t{1 + 1} \\""" e"""\nprint(s, 1)\nprint(\'\'\'x\'\'\')'),
+                         'a\n\n  "b" \'c\' # d\n\t2 """ e 1\nx\n')
+        self.assertEqual(run_zdl('if true:\n    print(len("""\nab\n"""), """x\n"""\n)\nprint(2)'),
+                         "4 x\n\n2\n")
+        self.assertEqual(self._fails('let a = 1\nlet s = """x\ny', "Unterminated").line, 2)
+        err = self._fails('let s = """a\nb {yok}"""', "not defined", ZdlRuntimeError)
+        self.assertEqual((err.line, err.col), (2, 4))
+        self.assertEqual(self._fails('let s = """a\n"""\nlet = 1', "SyntaxError").line, 3)
+
+    def test_inline_blocks(self):
+        self.assertEqual(run_zdl(
+            "fn f(x): return x + 1\nif false: print(1)\nelif true: print(f(1))\nelse: print(3)\n"
+            "class A: pass\nvar i = 0\nwhile i < 2: i += 1\nprint(i, type(A()))\n"
+            "try: 1 / 0\ncatch: print('y')\nfinally: print('son')\n"
+            "if true:\n    for x in [1]: print(x)\n    print('ic')\n"),
+            "2\n2 <class A>\ny\nson\n1\nic\n")
+        self._fails("if true: if true: print(1)", "own line")
+        self._fails("if true: print(1) print(2)", "Expected NEWLINE")
+
+    def test_patterns(self):
+        source = ("class A: pass\nclass B(A): pass\nfn f(x):\n    match x:\n"
+                  "        case -1 | -2.5: return 'neg'\n        case -9..-3: return 'aralik'\n"
+                  "        case A(): return 'A'\n        case [int(), *r]: return r\n"
+                  "        case _: return 'yok'\n"
+                  "print([f(x) for x in [-1, -2.5, -5, -3, B(), [1, 2], ['a']]])")
+        self.assertEqual(run_zdl(source),
+                         "['neg', 'neg', 'aralik', 'yok', 'A', [2], 'yok']\n")
+        self._fails("match 1:\n    case Yok(): print(1)", "not defined", ZdlRuntimeError)
+
+    def test_methods(self):
+        self.assertEqual(run_zdl(
+            "print('a b'.title(), 'ab'.capitalize(), 'xax'.strip('x'), 'a\\nb'.splitlines(), "
+            "', '.join([1, true]), 'a,b,c'.split(',', 1), (1, 1).count(1))\n"
+            "let s = set([1, 2])\ns.add(3)\nprint(s.union([4]), s.intersection([1, 9]))"),
+            "A B Ab a ['a', 'b'] 1, true ['a', 'b,c'] 2\n{1, 2, 3, 4} {1}\n")
+        self._fails("[3, 1].sort(true)", "no positional", ZdlRuntimeError)
+        self._fails("'a'.upper(1)", "takes 0 arguments, got 1", ZdlRuntimeError)
+
+    def test_errors_while_iterating(self):
+        self.assertEqual(self._fails("let d = {'a': 1}\nfor k in d:\n    d[k + 'b'] = 1",
+                                     "changed size", ZdlRuntimeError).line, 2)
+        self._fails("let f = open('" + __file__.replace("\\", "/") + "')\nf.close()\n"
+                    "for l in f: pass", "closed file", ZdlRuntimeError)
 
 
 class V03FeatureTests(unittest.TestCase):

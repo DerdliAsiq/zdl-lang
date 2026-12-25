@@ -33,6 +33,11 @@ class InterpolatedStr(Node):
     parts: list = field(default_factory=list)
 
 @dataclass
+class FormattedValue(Node):  # "{ifade:.2f}"
+    expr: Node = None
+    spec: str = ""
+
+@dataclass
 class Ident(Node):
     name: str = ""
 
@@ -232,6 +237,10 @@ class BindPattern(Node):
 @dataclass
 class LiteralPattern(Node):
     value: Node = None
+
+@dataclass
+class ClassPattern(Node):  # case Sinif():
+    name: str = ""
 
 @dataclass
 class RangePattern(Node):

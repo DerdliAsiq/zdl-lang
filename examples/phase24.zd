@@ -1,0 +1,38 @@
+# ---------- Faz 24: v0.4.0 yazım kolaylıkları ----------
+
+let fiyat = 1234.5678
+print("{fiyat:.2f} {fiyat:,.1f} {42:05} {0.256:.1%} [{'sol':<6}] [{'orta':^8}]")
+
+let siir = """Birinci satır
+  girinti korunur, "tırnak" serbest
+toplam: {1 + 2}"""
+print(siir)
+
+print(0xFF, 0b101, 1_000_000, 1.5e3, 6 & 3, 6 | 1, 6 ^ 2, ~5, 1 << 4)
+
+fn tur(x):
+    match x:
+        case -1: return "eksi bir"
+        case -10..0: return "negatif"
+        case int(): return "tam sayı"
+        case str(): return "metin"
+        case none: return "boş"
+        case _: return "başka"
+
+print([tur(x) for x in [-1, -5, 7, "a", none, 2.5]])
+
+let bos = none
+if bos is none: print("bos is none")
+for i in 0..3: print(i, end=" ")
+print()
+
+var l = [3, 1]
+l.extend([2, 2])
+print(l.count(2), "merhaba dünya".title(), "  a ".lstrip() + "|", {"a": 1}.setdefault("b", 5))
+
+with open("_zdl_satir.txt", "w") as f: f.write("bir\niki\n")
+with open("_zdl_satir.txt") as f:
+    for satir in f: print(satir.strip())
+os.remove("_zdl_satir.txt")
+print([true, none])
+print("done")

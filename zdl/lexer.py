@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import re
+
 from .tokens import TokenType, Token, KEYWORDS
 from .errors import ZdlSyntaxError
+
+
+_NUMBER = re.compile(
+    r"0[xX][0-9a-fA-F]+(?:_[0-9a-fA-F]+)*|0[bB][01]+(?:_[01]+)*|0[oO][0-7]+(?:_[0-7]+)*"
+    r"|[0-9]+(?:_[0-9]+)*(?P<float>(?:\.[0-9]+(?:_[0-9]+)*)?(?:[eE][+-]?[0-9]+)?)")
 
 
 class Lexer:
@@ -18,15 +25,18 @@ class Lexer:
 
     def __init__(self, source: str):
         self.source = source
+        self.lines = source.split("\n")
         self.tokens: list[Token] = []
         self.indent_stack = [0]
         self.paren_depth = 0
         self.line = 1
 
     def tokenize(self) -> list[Token]:
-        lines = self.source.split("\n")
-
-        for i, line in enumerate(lines):
+        lines = self.lines
+        i = -1
+        while i + 1 < len(lines):
+            i += 1
+            line = lines[i]
             lineno = i + 1
             self.line = lineno
 
@@ -52,7 +62,8 @@ class Lexer:
                     )
                 self._handle_indent(len(indent_str), lineno)
 
-            self._tokenize_line(line, lineno)
+            i = self._tokenize_line(line, lineno) - 1  # çok satırlı metin satır atlatır
+            lineno, line = i + 1, lines[i]
 
             # NEWLINE: paren içinde değilsek, pipe devam etmiyorsa, sonraki kod satırı
             # pipe ile başlamıyorsa
@@ -100,7 +111,8 @@ class Lexer:
 
     # ---------- satır tokenizasyonu ----------
 
-    def _tokenize_line(self, line: str, lineno: int):
+    def _tokenize_line(self, line: str, lineno: int) -> int:
+        """Satırı token'lara ayırır; bittiği satırın numarasını döner."""
         i = 0
         n = len(line)
 
@@ -118,11 +130,15 @@ class Lexer:
                 break
 
             # Sayı
-            if ch.isdecimal():
+            if ch in "0123456789":
                 i = self._read_number(line, i, lineno)
                 continue
 
             # String
+            if line.startswith(ch * 3, i) and ch in "\"'":
+                line, lineno, i = self._read_triple(line, i, lineno)
+                n = len(line)
+                continue
             if ch in "\"'":
                 i = self._read_string(line, i, lineno)
                 continue
@@ -151,6 +167,11 @@ class Lexer:
                 continue
             if ch == "!" and line[i : i + 2] == "!=":
                 self.tokens.append(Token(TokenType.NEQ, "!=", lineno, col))
+                i += 2
+                continue
+            if line[i : i + 2] in ("<<", ">>"):
+                kind = TokenType.LSHIFT if ch == "<" else TokenType.RSHIFT
+                self.tokens.append(Token(kind, ch * 2, lineno, col))
                 i += 2
                 continue
             if ch == "<" and line[i : i + 2] == "<=":
@@ -195,6 +216,9 @@ class Lexer:
                 ":": TokenType.COLON,
                 ",": TokenType.COMMA,
                 "@": TokenType.AT,
+                "&": TokenType.BITAND,
+                "^": TokenType.BITXOR,
+                "~": TokenType.TILDE,
             }
             if ch in single:
                 self.tokens.append(Token(single[ch], ch, lineno, col))
@@ -209,25 +233,44 @@ class Lexer:
 
             raise ZdlSyntaxError(f"Unexpected character {ch!r}", lineno, col)
 
+        return lineno
+
     def _read_number(self, line: str, i: int, lineno: int) -> int:
-        start = i
-        col = i + 1
-        n = len(line)
-        while i < n and line[i].isdecimal():
-            i += 1
-        # Float: sadece nokta + rakam varsa
-        if i < n and line[i] == "." and i + 1 < n and line[i + 1].isdecimal():
-            i += 1
-            while i < n and line[i].isdecimal():
-                i += 1
-            self.tokens.append(Token(TokenType.FLOAT, float(line[start:i]), lineno, col))
+        m = _NUMBER.match(line, i)
+        end = m.end()
+        if end < len(line) and (line[end].isalnum() or line[end] == "_"):
+            raise ZdlSyntaxError("Invalid number literal", lineno, i + 1)
+        text = m.group().replace("_", "")
+        if m.group("float"):
+            token = TokenType.FLOAT, float(text)
         else:
             try:
-                value = int(line[start:i])
+                base = {"x": 16, "b": 2, "o": 8}.get(text[1:2].lower(), 10)
+                token = TokenType.INT, int(text, base)
             except ValueError:  # Python'un int basamak sınırı
-                raise ZdlSyntaxError("Number literal is too long", lineno, col)
-            self.tokens.append(Token(TokenType.INT, value, lineno, col))
-        return i
+                raise ZdlSyntaxError("Number literal is too long", lineno, i + 1)
+        self.tokens.append(Token(*token, lineno, i + 1))
+        return end
+
+    def _read_triple(self, line: str, i: int, lineno: int):
+        """Çok satırlı metni okur; kapandığı (satır metni, satır no, sütun) döner."""
+        quote = line[i : i + 3]
+        start, parts = lineno, []
+        begin = j = i + 3
+        while True:
+            if j >= len(line):
+                parts.append(line[begin:])
+                if lineno >= len(self.lines):
+                    raise ZdlSyntaxError("Unterminated string", start, i + 1)
+                line = self.lines[lineno]
+                lineno += 1
+                begin = j = 0
+            elif line.startswith(quote, j):
+                parts.append(line[begin:j])
+                self.tokens.append(Token(TokenType.STRING, "\n".join(parts), start, i + 1, 3))
+                return line, lineno, j + 3
+            else:
+                j += 2 if line[j] == "\\" else 1
 
     def _read_string(self, line: str, i: int, lineno: int) -> int:
         quote = line[i]

@@ -70,6 +70,11 @@ class ZdlFile:
             self.handle.close()
         return None
 
+    def __iter__(self):
+        """`for satir in dosya:`"""
+        self._check_open("iterate")
+        return iter(self.handle)
+
     def __repr__(self):
         return "<file>"
 

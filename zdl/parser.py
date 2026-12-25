@@ -3,6 +3,39 @@ from . import ast_nodes as ast
 from .errors import ZdlSyntaxError
 
 
+# Soldan birleşen iki operandlı işleçler; büyük sayı daha sıkı bağlanır
+_PRECEDENCE = {
+    TokenType.BITOR: 1, TokenType.BITXOR: 2, TokenType.BITAND: 3,
+    TokenType.LSHIFT: 4, TokenType.RSHIFT: 4, TokenType.PLUS: 5, TokenType.MINUS: 5,
+    TokenType.STAR: 6, TokenType.SLASH: 6, TokenType.FLOORDIV: 6, TokenType.MOD: 6,
+}
+_AUGMENTED = (*_PRECEDENCE, TokenType.POW)  # `x += 1` gibi
+_COMPOUND = (TokenType.IF, TokenType.WHILE, TokenType.FOR, TokenType.MATCH, TokenType.TRY,
+             TokenType.CLASS, TokenType.WITH, TokenType.AT)
+
+
+def _split_format(text):
+    """`ifade:biçim` metnini ayırır; parantez ve tırnak içindeki `:` ayırmaz."""
+    depth, quote, i = 0, None, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == ":" and depth == 0:
+            return text[:i], text[i + 1:]
+        i += 1
+    return text, None
+
+
 class Parser:
     def __init__(self, tokens):
         self.tokens = tokens
@@ -46,7 +79,7 @@ class Parser:
 
     def _end_stmt(self):
         """Deyim satır sonuyla biter; bloklu deyimler zaten DEDENT ile bitmiştir."""
-        if (self.tokens[self.pos - 1].type != TokenType.DEDENT
+        if (self.tokens[self.pos - 1].type not in (TokenType.DEDENT, TokenType.NEWLINE)
                 and not self.check(TokenType.DEDENT)
                 and not self.check(TokenType.EOF)):
             self.expect(TokenType.NEWLINE)
@@ -118,10 +151,7 @@ class Parser:
         if tok.type == TokenType.IDENT and self.peek(1).type == TokenType.ASSIGN:
             return self.parse_assign()
         if (tok.type == TokenType.IDENT
-                and self.peek(1).type in (TokenType.PLUS, TokenType.MINUS,
-                                           TokenType.STAR, TokenType.SLASH,
-                                           TokenType.FLOORDIV, TokenType.MOD,
-                                           TokenType.POW)
+                and self.peek(1).type in _AUGMENTED
                 and self.peek(2).type == TokenType.ASSIGN):
             return self.parse_aug_assign_ident()
         expr = self.parse_expr()
@@ -156,10 +186,7 @@ class Parser:
             raise ZdlSyntaxError(
                 "Invalid assignment target", assign_tok.line, assign_tok.col,
             )
-        if (self.peek().type in (TokenType.PLUS, TokenType.MINUS,
-                                  TokenType.STAR, TokenType.SLASH,
-                                  TokenType.FLOORDIV, TokenType.MOD,
-                                  TokenType.POW)
+        if (self.peek().type in _AUGMENTED
                 and self.peek(1).type == TokenType.ASSIGN):
             op_tok = self.advance()
             self.advance()
@@ -435,7 +462,20 @@ class Parser:
         self._in_loop = saved
         return body
 
+    def _parse_inline(self, parse):
+        """`if x: print(x)`: iki noktadan sonra aynı satırdaki tek basit deyim."""
+        tok = self.peek()
+        if tok.type in _COMPOUND or (
+                tok.type == TokenType.FN and self.peek(1).type == TokenType.IDENT):
+            raise ZdlSyntaxError("A block statement must start on its own line",
+                                 tok.line, tok.col)
+        stmt = parse()
+        self.expect(TokenType.NEWLINE)
+        return [stmt]
+
     def parse_block(self):
+        if not self.check(TokenType.NEWLINE):
+            return self._parse_inline(self.parse_stmt)
         self.expect(TokenType.NEWLINE)
         self.expect(TokenType.INDENT)
         stmts = []
@@ -507,6 +547,12 @@ class Parser:
                     first_op_tok = tok
                 ops.append("in")
                 comparators.append(self.parse_range())
+            elif tok.type == TokenType.IS:
+                self.advance()
+                if first_op_tok is None:
+                    first_op_tok = tok
+                ops.append("is not" if self.match(TokenType.NOT) else "is")
+                comparators.append(self.parse_range())
             elif tok.type == TokenType.NOT and self.peek(1).type == TokenType.IN:
                 self.advance()
                 self.advance()
@@ -539,7 +585,7 @@ class Parser:
         return left
 
     def parse_pipe(self):
-        left = self.parse_additive()
+        left = self.parse_binary()
         while self.check(TokenType.PIPE):
             pipe_tok = self.advance()
             if self.check(TokenType.IDENT):
@@ -567,33 +613,19 @@ class Parser:
                 )
         return left
 
-    def parse_additive(self):
-        left = self.parse_mult()
-        while self.peek().type in (TokenType.PLUS, TokenType.MINUS):
-            if self.peek(1).type == TokenType.ASSIGN:
-                break
-            op = self.advance()
-            right = self.parse_mult()
-            left = ast.BinOp(op=op.value, left=left, right=right,
-                             line=op.line, col=op.col)
-        return left
-
-    def parse_mult(self):
+    def parse_binary(self, least=1):
         left = self.parse_unary()
-        while self.peek().type in (
-            TokenType.STAR, TokenType.SLASH,
-            TokenType.FLOORDIV, TokenType.MOD,
-        ):
-            if self.peek(1).type == TokenType.ASSIGN:
-                break
-            op = self.advance()
-            right = self.parse_unary()
-            left = ast.BinOp(op=op.value, left=left, right=right,
+        while True:
+            op = self.peek()
+            level = _PRECEDENCE.get(op.type, 0)
+            if level < least or self.peek(1).type == TokenType.ASSIGN:
+                return left
+            self.advance()
+            left = ast.BinOp(op=op.value, left=left, right=self.parse_binary(level + 1),
                              line=op.line, col=op.col)
-        return left
 
     def parse_unary(self):
-        if self.peek().type in (TokenType.MINUS, TokenType.PLUS):
+        if self.peek().type in (TokenType.MINUS, TokenType.PLUS, TokenType.TILDE):
             op = self.advance()
             operand = self.parse_unary()
             return ast.UnaryOp(op=op.value, operand=operand,
@@ -852,6 +884,14 @@ class Parser:
                 i += 1
         return "".join(out)
 
+    @staticmethod
+    def _string_position(tok, index):
+        """String içeriğindeki karakterin dosyadaki (satır, sütun) konumu."""
+        before = tok.value[:index]
+        if "\n" not in before:
+            return tok.line, tok.col + tok.quote + index
+        return tok.line + before.count("\n"), index - before.rfind("\n")
+
     def parse_string_token(self, tok, allow_interpolation=True):
         content = tok.value
         if not allow_interpolation or "{" not in content:
@@ -922,15 +962,18 @@ class Parser:
                 if depth == 0:
                     expr_src = self._unescape_for_expr(content[expr_start:i])
                     from .lexer import Lexer
+                    expr_src, spec = _split_format(expr_src)
+                    line, col = self._string_position(tok, expr_start)
                     # Boşluk dolgusu, token'lara dosyadaki gerçek sütunu verir
                     sub_lexer = Lexer("")
-                    sub_lexer._tokenize_line(" " * (tok.col + expr_start) + expr_src,
-                                             tok.line)
+                    sub_lexer._tokenize_line(" " * (col - 1) + expr_src, line)
                     sub_parser = Parser(sub_lexer.tokens + [
-                        Token(TokenType.EOF, None, tok.line, tok.col + i + 1)])
+                        Token(TokenType.EOF, None, line, col + len(expr_src))])
                     sub_parser._in_interpolation = True
                     expr = sub_parser.parse_expr()
                     sub_parser.expect(TokenType.EOF)
+                    if spec is not None:
+                        expr = ast.FormattedValue(expr=expr, spec=spec, line=line, col=col)
                     parts.append(expr)
                     in_expr = False
                     i += 1
@@ -969,6 +1012,8 @@ class Parser:
                             line=tok.line, col=tok.col)
 
     def parse_class_block(self):
+        if not self.check(TokenType.NEWLINE):
+            return self._parse_inline(self.parse_class_stmt)
         self.expect(TokenType.NEWLINE)
         self.expect(TokenType.INDENT)
         stmts = []
@@ -1103,25 +1148,28 @@ class Parser:
             return first
         return ast.OrPattern(patterns=patterns, line=first.line, col=first.col)
 
+    def _pattern_number(self):
+        sign = -1 if self.match(TokenType.MINUS) else 1
+        if self.check(TokenType.FLOAT):
+            return sign * self.advance().value
+        return sign * self.expect(TokenType.INT).value
+
     def parse_basic_pattern(self):
         tok = self.peek()
-        if tok.type == TokenType.INT:
-            self.advance()
-            if self.check(TokenType.DOTDOT) or self.check(TokenType.DOTDOT_EQ):
-                inclusive = self.check(TokenType.DOTDOT_EQ)
-                self.advance()
-                stop_tok = self.expect(TokenType.INT)
-                return ast.RangePattern(start=tok.value, stop=stop_tok.value,
-                                        inclusive=inclusive,
+        if tok.type in (TokenType.INT, TokenType.FLOAT, TokenType.MINUS):
+            start = self._pattern_number()
+            if isinstance(start, int) and self.peek().type in (TokenType.DOTDOT,
+                                                               TokenType.DOTDOT_EQ):
+                inclusive = self.advance().type == TokenType.DOTDOT_EQ
+                stop_tok = self.peek()
+                stop = self._pattern_number()
+                if not isinstance(stop, int):
+                    raise ZdlSyntaxError("Range pattern needs integers",
+                                         stop_tok.line, stop_tok.col)
+                return ast.RangePattern(start=start, stop=stop, inclusive=inclusive,
                                         line=tok.line, col=tok.col)
             return ast.LiteralPattern(
-                value=ast.IntLit(value=tok.value, line=tok.line, col=tok.col),
-                line=tok.line, col=tok.col,
-            )
-        if tok.type == TokenType.FLOAT:
-            self.advance()
-            return ast.LiteralPattern(
-                value=ast.FloatLit(value=tok.value, line=tok.line, col=tok.col),
+                value=ast.FloatLit(value=start, line=tok.line, col=tok.col),
                 line=tok.line, col=tok.col,
             )
         if tok.type == TokenType.STRING:
@@ -1152,6 +1200,9 @@ class Parser:
             self.advance()
             if tok.value == "_":
                 return ast.WildcardPattern(line=tok.line, col=tok.col)
+            if self.match(TokenType.LPAREN):
+                self.expect(TokenType.RPAREN)
+                return ast.ClassPattern(name=tok.value, line=tok.line, col=tok.col)
             return ast.BindPattern(name=tok.value, line=tok.line, col=tok.col)
         if tok.type == TokenType.LBRACKET:
             return self.parse_list_pattern()

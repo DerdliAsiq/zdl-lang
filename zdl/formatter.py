@@ -9,9 +9,40 @@ _OPENERS = (TokenType.LPAREN, TokenType.LBRACKET, TokenType.LBRACE)
 _CLOSERS = (TokenType.RPAREN, TokenType.RBRACKET, TokenType.RBRACE)
 
 
+def _open_quotes(lines):
+    """Her satırın sonunda açık kalan üçlü tırnağı (yoksa None) döner."""
+    result, quote = [], None
+    for line in lines:
+        i = 0
+        while i < len(line):
+            ch = line[i]
+            if quote:
+                if ch == "\\":
+                    i += 1
+                elif line.startswith(quote, i):
+                    i += len(quote) - 1
+                    quote = None
+            elif ch == "#":
+                break
+            elif ch in "\"'":
+                quote = ch * 3 if line.startswith(ch * 3, i) else ch
+                i += len(quote) - 1
+            i += 1
+        if quote and len(quote) == 1:
+            quote = None  # kapanmamış tek satırlık metin: hatayı Lexer bildirir
+        result.append(quote)
+    return result
+
+
 def _is_comment_or_blank(line):
     stripped = line.lstrip()
     return stripped == "" or stripped.startswith("#")
+
+
+def _meaning(tokens):
+    """Girinti genişliği ve konumlar dışında programı belirleyen her şey."""
+    return [(t.type, None if t.type in (TokenType.INDENT, TokenType.DEDENT) else t.value)
+            for t in tokens]
 
 
 def format_source(source):
@@ -20,8 +51,14 @@ def format_source(source):
     if raw_lines and raw_lines[-1] == "":
         raw_lines.pop()
     # Sekmeleri girintide 4 boşluğa çevir ki Lexer tab yasağına takılmasın
+    # Çok satırlı metnin içi programın verisidir; hiç değiştirilmez
+    unclosed = _open_quotes(raw_lines)
+    in_string = [False] + [quote is not None for quote in unclosed[:-1]]
     lines = []
-    for line in raw_lines:
+    for line, inside in zip(raw_lines, in_string):
+        if inside:
+            lines.append(line)
+            continue
         stripped = line.lstrip(" \t")
         indent = line[: len(line) - len(stripped)].replace("\t", "    ")
         lines.append(indent + stripped)
@@ -55,6 +92,11 @@ def format_source(source):
         del widths[len(widths) - closed.get(idx, 0):]
         if idx in opened:
             widths.append(opened[idx])
+        if in_string[idx - 1]:
+            formatted.append(raw)
+            blank_run = 0
+            paren_depth += parens.get(idx, 0)
+            continue
         stripped = raw.lstrip(" \t")
         prev_line = lines[idx - 2] if idx > 1 else ""
         is_continuation = (
@@ -71,7 +113,7 @@ def format_source(source):
         blank_run = 0
 
         if is_continuation:
-            new_line = raw.rstrip()
+            new_line = raw if unclosed[idx - 1] else raw.rstrip()
         elif stripped.startswith("#"):
             # Lexer yorumlara girinti token'ı üretmez: bloğu kendi genişliğinden bul
             nxt = next((i for i in range(idx + 1, len(lines) + 1)
@@ -84,9 +126,12 @@ def format_source(source):
                 level = sum(w <= width for w in levels) - 1
                 new_line = "    " * level + stripped.rstrip()
         else:
-            new_line = "    " * (len(widths) - 1) + stripped.rstrip()
+            new_line = "    " * (len(widths) - 1) + (
+                stripped if unclosed[idx - 1] else stripped.rstrip())
         formatted.append(new_line)
         paren_depth += parens.get(idx, 0)
 
     result = "\n".join(formatted).rstrip() + "\n"
+    if _meaning(Lexer(result).tokenize()) != _meaning(tokens):
+        raise ZdlSyntaxError("formatter would change the meaning of this file")
     return result, result != source

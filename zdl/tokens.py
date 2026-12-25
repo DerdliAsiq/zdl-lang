@@ -45,6 +45,7 @@ class TokenType(Enum):
     ASSERT = auto()
     WITH = auto()
     PASS = auto()
+    IS = auto()
     STATIC = auto()
     PROPERTY = auto()
 
@@ -80,6 +81,11 @@ class TokenType(Enum):
     COLON = auto()
     COMMA = auto()
     AT = auto()
+    BITAND = auto()
+    BITXOR = auto()
+    TILDE = auto()
+    LSHIFT = auto()
+    RSHIFT = auto()
 
     # Structure
     NEWLINE = auto()
@@ -94,6 +100,7 @@ class Token:
     value: object
     line: int
     col: int
+    quote: int = 1  # string'in açılış tırnağı sayısı (1 veya 3)
 
     def __repr__(self):
         return f"Token({self.type.name}, {self.value!r}, {self.line}:{self.col})"
@@ -135,6 +142,7 @@ KEYWORDS = {
     "assert": TokenType.ASSERT,
     "with": TokenType.WITH,
     "pass": TokenType.PASS,
+    "is": TokenType.IS,
     "static": TokenType.STATIC,
     "property": TokenType.PROPERTY,
 }
