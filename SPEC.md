@@ -1,6 +1,6 @@
 # ZDL Dil Şartnamesi (SPEC.md)
 
-**Sürüm:** 0.3.2 · **Tarih:** 2026-12-25 · **Referans uygulama:** `zdl/` (Python 3.10+)
+**Sürüm:** 0.4.0 · **Tarih:** 2026-12-25 · **Referans uygulama:** `zdl/` (Python 3.10+)
 
 Bu belge ZDL'nin sözdizimini ve çalışma zamanı davranışını yazarak
 tanımlar. Referans: `README.md` (kullanım rehberi), `PLAN.md` (geliştirme
@@ -28,8 +28,10 @@ ama sözdizimi ve bazı davranışları bilinçli olarak farklıdır.
 - **Deyim sonu:** Her deyim satır sonuyla biter; bir satırda tek deyim olur.
 - **Satır devamı:** Parantez içi çok satırlı ifadeler; satır `|>` ile
   bitiyorsa veya sonraki kod satırı `|>` ile başlıyorsa pipe zinciri devam eder.
-- **Sayılar:** `42` (int), `3.14` (float); `3..5` float değil, `INT DOTDOT INT`.
-- **String'ler:** `"..."` veya `'...'`; kaçışlar `\n`, `\t`, `\\`, `\"`, `\'`.
+- **Sayılar:** `42`, `1_000`, `0xFF`, `0b101`, `0o17` (int); `3.14`, `1e5` (float); `3..5` float
+  değil, `INT DOTDOT INT`.
+- **String'ler:** `"..."`, `'...'` veya çok satırlı `"""..."""` / `'''...'''`; kaçışlar `\n`, `\t`, `\\`, `\"`, `\'`.
+  `"{ifade:biçim}"` Python biçim kurallarını kullanır (`.2f`, `>8`, `,`).
   Interpolation prefix'sizdir: `"Merhaba {isim}"`, `{{` → literal `{`,
   `}}` → literal `}`. İç içe tırnaklar ve süslü parantezler desteklenir.
 - **Tanımlayıcı:** `[A-Za-z_][A-Za-z0-9_]*`.
@@ -39,10 +41,10 @@ ama sözdizimi ve bazı davranışları bilinçli olarak farklıdır.
 ```
 let var fn if elif else while for in match case return break continue
 import from as class pub static property del true false none and or not
-try catch finally throw async await assert with
+try catch finally throw async await assert with pass is
 ```
 
-`async` ve `await` ayrılmıştır ancak henüz uygulanmamıştır (v0.4).
+`async` ve `await` ayrılmıştır ancak henüz uygulanmamıştır (v0.5).
 `pub` parser'da kabul edilir, semantik etkisi yoktur.
 
 ---
@@ -64,7 +66,8 @@ try catch finally throw async await assert with
 | `class` / `instance` | `class C:`, `C()` | Tekli kalıtım |
 | `module` | `import`, `math` | Öznitelik erişimi |
 | `file` | `open(...)` | `.read`, `.write`, `.close` |
-| `error` | `ValueError("x")` | `ZdlThrowable` |
+| `set` | `set([1, 2])` | Mutable, tekrarsız |
+| `error` | `ValueError("x")` | `Error`'dan türeyen sınıfın nesnesi |
 
 `_truthy(v)` = `bool(v)`; `none`, `false`, `0`, `""`, `[]`, `{}` false.
 
@@ -76,15 +79,16 @@ En yüksekten en düşüğe:
 
 1. Postfix: `f(...)`, `a[i]`, `a[i:j:k]`, `a.b`, `a.m(...)`
 2. `**` (sağa bağlanır; `-2 ** 2` ≡ `-(2 ** 2)`)
-3. Tekli `-`, `+`
+3. Tekli `-`, `+`, `~`
 4. `*`, `/`, `//`, `%`
 5. `+`, `-`
-6. `|>` pipe: `x |> f(a)` ≡ `f(x, a)`; `x |> f` ≡ `f(x)`
-7. `..`, `..=` range
-8. Karşılaştırma (zincirli): `== != < > <= >=`, `in`, `not in`
-9. `not` (`not a == b` ≡ `not (a == b)`)
-10. `and`, sonra `or` (kısa devre; operandı döner)
-11. Ternary: `a if cond else b`
+6. `<<`, `>>`; sonra `&`, `^`, `|`
+7. `|>` pipe: `x |> f(a)` ≡ `f(x, a)`; `x |> f` ≡ `f(x)`
+8. `..`, `..=` range
+9. Karşılaştırma (zincirli): `== != < > <= >=`, `in`, `not in`, `is`, `is not`
+10. `not` (`not a == b` ≡ `not (a == b)`)
+11. `and`, sonra `or` (kısa devre; operandı döner)
+12. Ternary: `a if cond else b`
 
 Pipe sağ tarafı yalnızca bir fonksiyon adı veya fonksiyon çağrısı olabilir.
 Aritmetik hatalar (`1/0`, `int("x")`) `ZdlRuntimeError` olarak sarılır.
@@ -130,11 +134,12 @@ let (x, (y, z)) = (1, (2, 3))
 - `if / elif / else`, `while`, `for x in iterable:`, `break`, `continue`.
 - `for i, item in enumerate(lst):` demet açma destekler.
 - `match value:` / `case pattern [if guard]:`
-  - Desenler: `_` (wildcard), isim bağlama, literal, `a..b` / `a..=b`,
+  - Desenler: `_` (wildcard), isim bağlama, literal (`-1` dahil), `a..b` / `a..=b`, `Tur()`,
     `p1 | p2`, `[a, *rest]`, `(a, b)`, `{"k": p}`.
 - `with expr [as ad]:` → `expr.__enter__()` sonucu `ad`'a bağlanır; blok nasıl biterse
   bitsin (hata, `return`, `break`, `continue`) `expr.__exit__(tip, mesaj)` çağrılır.
   Hata yoksa ikisi de `none`; hata bastırılamaz. `open(...)` bunu destekler ve kapanır.
+- Blok tek basit deyimse aynı satıra yazılabilir: `if x: print(x)`. `pass` hiçbir şey yapmaz.
 - `assert cond[, "mesaj"]` → başarısızsa yakalanabilir `AssertionError`.
 
 ---
@@ -148,15 +153,18 @@ fn faktoriyel(n):
     return n * faktoriyel(n - 1)
 
 let kare = fn(x): x * x       # lambda
-let f = fn(a, b=1): ...       # NOT: varsayılan argüman yok
+let f = fn(a, b=1): a + b     # varsayılan argüman
 ```
 
-- `fn f(a, *kalan):` fazla argümanları `kalan` listesinde toplar; `*kalan` sonda olur.
-  `f(*liste)` listeyi (veya gezilebilir başka bir değeri) argümanlara açar.
+- `fn f(a, *kalan):` fazla argümanları `kalan` listesinde, `**adli` bilinmeyen isimli
+  argümanları sözlükte toplar. Sıra: `a, b=1, *kalan, **adli`.
+  `f(*liste)` listeyi (veya gezilebilir başka bir değeri) argümanlara, `f(**sozluk)` sözlüğü
+  isimli argümanlara açar. `f(1, b=2)`: isimli argümanlar sıralılardan sonra gelir.
+- Varsayılan değer her çağrıda hesaplanır ve önceki parametreleri görebilir.
 - Dekoratör: `fn` veya `class` üstündeki `@ad`, `@ad(args)`, `@obj.metot`. Yukarıdan
   aşağı değerlendirilir, aşağıdan yukarı uygulanır. Metot dekoratörü fonksiyon
   döndürmelidir; `class fn` sarmalayıcısı `cls`'yi ilk argüman olarak alır.
-- Parametreler zorunlu; argüman sayısı uyuşmazlığı → `ZdlRuntimeError`.
+- Varsayılanı olmayan parametreler zorunludur; uyuşmazlık → yakalanamaz `ZdlRuntimeError`.
 - Lexical closure; özyineleme ve üst düzey fonksiyonlar desteklenir.
 - `map`, `filter`, `reduce` kullanıcı fonksiyonu, builtin veya bound metot kabul eder.
 
@@ -166,10 +174,11 @@ let f = fn(a, b=1): ...       # NOT: varsayılan argüman yok
 
 - Liste/dict/tuple literal; indeksleme `a[i]`, `a[-1]`; dilimleme `a[start:stop:step]`.
 - **Slice assignment:** `lst[1:4] = [20, 30, 40]`, `lst[::2] = [9, 9, 9]`.
-- Metotlar: `list` (append, pop, insert, remove, index, clear, copy, sort,
-  reverse), `str` (upper, lower, strip, split, join, replace, startswith,
-  endswith, find, contains, format, count, isdigit, isalpha), `dict` (keys,
-  values, items, get, pop, update, clear, copy).
+- Metotlar: `list` (append, extend, pop, insert, remove, index, count, clear, copy, sort, reverse),
+  `str` (upper, lower, title, capitalize, strip, lstrip, rstrip, split, splitlines, join, replace,
+  startswith, endswith, find, contains, format, count, isdigit, isalpha), `dict` (keys, values,
+  items, get, pop, setdefault, update, clear, copy), `set` (add, remove, discard, union,
+  intersection, difference, issubset, clear, copy), `tuple` (count, index).
 - **List comprehension:** `[expr for x in iter for y in iter2 if cond]`
   (demet açma: `for k, v in pairs`).
 - **Dict comprehension:** `{k: v for k, v in pairs if cond}`.
@@ -211,6 +220,12 @@ property alan:
         self.y = deger / self.g
 ```
 
+- İşleç metotları: `__add__`, `__sub__`, `__mul__`, `__truediv__`, `__floordiv__`, `__mod__`,
+  `__pow__`, `__and__`, `__or__`, `__xor__`, `__lshift__`, `__rshift__` (ve `__radd__` gibi sağ
+  biçimleri), `__neg__`, `__eq__`, `__lt__`, `__le__`, `__gt__`, `__ge__`, `__len__`, `__bool__`,
+  `__iter__`, `__contains__`, `__getitem__`, `__setitem__`, `__delitem__`, `__call__`, `__hash__`.
+  `__eq__` tanımlayan sınıf `__hash__` tanımlamadan sözlük anahtarı olamaz.
+- `a.f(1)`: `f` metot değilse nitelikte saklanan fonksiyon çağrılır.
 - `__str__(self)` → `_to_string` tarafından kullanılır.
 - `del obj.attr` yalnızca instance attrs için.
 
@@ -221,8 +236,9 @@ property alan:
 | Tür | Kaynak | Yakalanır? |
 |-----|--------|------------|
 | `ZdlSyntaxError` | Lexer / Parser / `check` | Hayır |
-| `ZdlRuntimeError` | Dil/tip hataları, `assert` değil | Hayır |
-| `ZdlThrowable` | `throw`, `assert` | Evet (`catch`) |
+| `ZdlRuntimeError`, programlama hatası | Tanımsız isim, sabite atama, argüman sayısı, özyineleme sınırı | Hayır |
+| `ZdlRuntimeError`, veri hatası | `int("x")`, `1 / 0`, `liste[99]`, dosya hataları | Evet |
+| `ZdlThrowable` | `throw`, `assert` | Evet |
 
 ```zdl
 try:
@@ -233,9 +249,11 @@ finally:
     print("temizlik")
 ```
 
-- `catch` tipi isteğe bağlıdır; `catch:` tüm `ZdlThrowable` hatalarını
-  yakalar, `ZdlRuntimeError`'ı yakalamaz. `catch X as e`
-  değişkenine hata **mesajı** bağlanır.
+- Birden çok `catch` olabilir; ilk uyan çalışır. Üst sınıf alt sınıfı da yakalar. Türsüz
+  `catch:` sonda olur ve yakalanabilen her hatayı yakalar.
+- `as e`: yerleşik hata sınıflarında **mesaj metni**, kullanıcının sınıfında **nesne**
+  (`e.message` ve kendi nitelikleri).
+- Hata sınıfı `Error`'dan veya onun bir alt sınıfından türer: `class Hatam(ValueError):`.
 - Hata çıktısı: `dosya: satır:sütun: ...`, kaynak satırı, `^` işaretçisi ve
   mümkünse `Hint: did you mean '...'?` / tip önerisi.
 
@@ -267,7 +285,8 @@ Paket adı yalnızca harf, rakam, `-` ve `_` içerir (`-` ile başlayamaz).
 Yerleşik modüller: `math` (alt modülleri `math.stats`, `math.matrix`, `math.calculus`),
 `random`, `time`, `os`, `sys`, `json`. Hazır gelirler; `import math`, `import math as m` ve
 `from math import sqrt` da geçerlidir. Arama yollarında aynı adlı `.zd` dosyası varsa o alınır;
-yerleşik fonksiyonlar: `print`, `len`, `str`, `int`, `float`, `bool`,
+yerleşik fonksiyonlar (ayrı kapsamdadır, aynı ad yeniden tanımlanabilir): `input`, `type`,
+`isinstance`, `list`, `tuple`, `dict`, `set`, `abs`, `round`, `min`, `max`, `ord`, `chr`, `print`, `len`, `str`, `int`, `float`, `bool`,
 `range`, `sum`, `sorted`, `reversed`, `enumerate`, `zip`, `any`, `all`,
 `map`, `filter`, `reduce`, `open`.
 
@@ -292,7 +311,6 @@ yerleşik fonksiyonlar: `print`, `len`, `str`, `int`, `float`, `bool`,
 
 ---
 
-## 13. v0.4 ve Sonrası (Kapsam Dışı)
+## 13. v0.5 ve Sonrası (Kapsam Dışı)
 
-`async` / `await`, `yield`, type hints ve `zdl check --strict`, varsayılan argüman,
-`**kwargs`, `import *`, `os.environ` tam mutasyonu, bytecode compiler.
+`async` / `await`, `yield`, type hints ve `zdl check --strict`, `import *`, `os.environ` tam mutasyonu, bytecode compiler.

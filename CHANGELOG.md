@@ -4,6 +4,31 @@ ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-25
+
+### Added
+- `input()`, `type()`, `isinstance()`, `list`, `tuple`, `dict`, `set`, `ord`, `chr`, `abs`, `round`, `min`, `max`
+- Birden çok `catch`, `catch as e`, kendi hata sınıfların (`class Hatam(ValueError):`), `Error`,
+  `OSError`, `FileNotFoundError`, `EOFError`, `OverflowError`
+- Varsayılan ve isimli argümanlar, `**kwargs`; `print(sep=, end=)`, `sorted(key=, reverse=)`
+- Sınıflarda işleçler: `__add__`, `__eq__`, `__lt__`, `__len__`, `__iter__`, `__getitem__`, `__call__` ...
+- `"{x:.2f}"` biçimleri, `"""` çok satırlı metin, `0xFF`, `0b1`, `1_000`, `1e5`
+- Bit işlemleri (`& | ^ ~ << >>`), `is` / `is not`, `pass`, tek satırlık bloklar (`if x: print(x)`)
+- `case -1:`, `case Sinif():`; `for satir in dosya:`; yeni liste, metin, sözlük ve küme metotları
+
+### Changed
+- `catch`, `int("x")` ve `1 / 0` gibi veri hatalarını da yakalar; tanımsız isim gibi programlama
+  hatalarını yakalamaz
+- `pass` ve `is` ayrılmış anahtar kelimedir
+- `print([true, none])` çıktısı `[true, none]` (önceden `[True, None]`); `", ".join` da böyle
+- Yerleşik metotlara verilen fazla argüman hata verir (`[3, 1].sort(true)`)
+
+### Fixed
+- Yerleşik isimler yeniden kullanılabilir: `let sum = 5`, `from time import time`
+- `self.f` içinde saklanan fonksiyon `a.f(1)` ile çağrılabilir
+- Yakalanmayan `throw` hatası satır numarasını gösterir
+- Ctrl+C, Python hata dökümü göstermeden programı durdurur
+
 ## [0.3.2] — 2026-12-25
 
 ### Added

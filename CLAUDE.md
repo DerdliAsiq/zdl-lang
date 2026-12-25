@@ -28,7 +28,7 @@ Pipeline: `Lexer(source).tokenize()` -> `Parser(tokens).parse_program()` -> `Eva
 - **String interpolation** is handled in the parser: `parse_string_token` runs a nested Lexer and Parser on each `{...}`.
 - **Evaluator** dispatches with `isinstance` chains in `exec_stmt` / `eval_expr`. `Environment` stores `(value, mutable)` per name; blocks open child scopes, and redefining a name in the same scope is an error.
 - **Control flow** uses Python exceptions: `ReturnSignal`, `BreakSignal`, `ContinueSignal`.
-- **Built-ins** live in three places: core functions plus `random`/`time` in `evaluator.py`; `math` in `mathlib.py`; `open`, `os`, `sys`, `json` in `stdlib.py`; the last two are installed through `install(ev)`. Built-in modules are predefined globals and need no import, but `import math` also works (`BUILTIN_MODULES`); a user's `.zd` file with the same name wins.
+- **Built-ins** live in three places: core functions plus `random`/`time` in `evaluator.py`; `math` in `mathlib.py`; `open`, `os`, `sys`, `json` in `stdlib.py`; the last two are installed through `install(ev)`. Built-in modules live in `Evaluator.builtin_env`, the parent of `global_env`, so programs can reuse the names; built-in modules need no import, but `import math` also works (`BUILTIN_MODULES`); a user's `.zd` file with the same name wins.
 - **Imports**: `ModuleLoader` runs each `.zd` module in a new Evaluator that shares the loader, so the cache and cycle detection apply across modules. `cli._search_paths` sets the order: script directory, cwd, `.zdl/lib/*/src`, then `sys._MEIPASS` in frozen builds.
 - **Checker** (`checker.py`) is scope-aware: `Analysis` opens one `Scope` per block and resolves every name; names in a scope are visible regardless of order. Built-in names come from a fresh `Evaluator`. New AST nodes that bind names or open blocks need a branch in `Analysis._hoist` / `Analysis._visit`. `lsp.py` answers editor requests from the same `Analysis`, keeping the last valid one while the code does not parse.
 - **Functions** keep the `Evaluator` of the file that defined them, so errors point at the right file. `super()` finds its class through the hidden `<class>` binding in the call environment.
@@ -37,9 +37,9 @@ Pipeline: `Lexer(source).tokenize()` -> `Parser(tokens).parse_program()` -> `Eva
 
 ### Errors
 
-- `ZdlThrowable` comes from `throw` and `assert`, and is the only kind that ZDL `catch` handles.
-- `ZdlRuntimeError` is for language and type errors. A bare `catch:` does not catch it, so `1 / 0` ends the program. This is intended.
-- Raw Python exceptions must not reach the user; wrap them in `ZdlRuntimeError` with `line` and `col`.
+- `ZdlThrowable` comes from `throw` and `assert`; `value` is the thrown instance.
+- `ZdlRuntimeError` with a `type_name` is a data error (`int("x")`, `1 / 0`) that `catch` handles. Without one it is a programming error (undefined name, wrong argument count) and `catch` must not hide it.
+- Raw Python exceptions must not reach the user; convert them with `python_error(e, line, col)`.
 
 ## Adding a language feature
 

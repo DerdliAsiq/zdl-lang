@@ -8,7 +8,7 @@
 
 ZeroDay Club için eğitim amaçlı geliştirilmiş, Python'dan esinlenmiş programlama dili.
 
-[![Version](https://img.shields.io/badge/version-0.3.2-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-0.4.0-blue.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-yellow.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 [![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)]()
@@ -22,6 +22,7 @@ ZeroDay Club için eğitim amaçlı geliştirilmiş, Python'dan esinlenmiş prog
 - [Neden ZDL?](#neden-zdl)
 - [Kurulum](#kurulum)
 - [Hızlı Başlangıç](#hızlı-başlangıç)
+- [v0.4.0 — Yeni Özellikler](#v040--yeni-özellikler)
 - [v0.3.0 — Yeni Özellikler](#v030--yeni-özellikler)
 - [v0.2.0 — Yeni Özellikler](#v020--yeni-özellikler)
 - [Dil Rehberi](#dil-rehberi)
@@ -170,6 +171,92 @@ zdl merhaba.zd
 Merhaba, ZeroDay!
 5! = 120
 ```
+
+---
+
+## v0.4.0 — Yeni Özellikler
+
+> Çalışır örnekler: `examples/tahmin.zd`, `examples/phase23.zd`, `examples/phase24.zd`.
+
+### Kullanıcıdan Bilgi Alma ve Hata Yakalama
+
+`catch` artık `int("x")`, `1 / 0`, olmayan dosya gibi **veri hatalarını** da yakalar:
+
+```zdl
+fn yas_sor():
+    while true:
+        try:
+            return int(input("Yaşın: "))
+        catch ValueError:
+            print("Lütfen bir sayı yaz")
+```
+
+### Kendi Hata Sınıfın ve Birden Çok `catch`
+
+```zdl
+class YetersizBakiye(ValueError):
+    fn __init__(self, eksik):
+        super().__init__("{eksik} TL eksik")
+        self.eksik = eksik
+
+try:
+    throw YetersizBakiye(50)
+catch KeyError:
+    print("anahtar yok")
+catch YetersizBakiye as e:
+    print(e.message, e.eksik)    # 50 TL eksik 50
+```
+
+### Varsayılan ve İsimli Argümanlar, `**kwargs`
+
+```zdl
+fn selam(ad, mesaj="Merhaba"):
+    return "{mesaj} {ad}"
+
+print(selam("Ali"), selam(mesaj="Hey", ad="Can"))
+print(sorted(["armut", "nar"], key=len, reverse=true))
+
+fn izle(f):
+    return fn(*args, **kwargs): f(*args, **kwargs)
+```
+
+Varsayılan değer her çağrıda yeniden hesaplanır; `fn f(l=[])` güvenlidir.
+
+### Sınıflarda İşleçler
+
+```zdl
+class Vektor:
+    fn __init__(self, x=0, y=0):
+        self.x = x
+        self.y = y
+    fn __add__(self, o): return Vektor(self.x + o.x, self.y + o.y)
+    fn __eq__(self, o): return self.x == o.x and self.y == o.y
+    fn __str__(self): return "({self.x}, {self.y})"
+
+print(Vektor(1, 2) + Vektor(y=1))    # (1, 3)
+```
+
+Diğerleri: `__sub__`, `__mul__`, `__truediv__` ve öteki işleçler, `__lt__`, `__len__`, `__iter__`
+(liste döndürebilir), `__getitem__`, `__setitem__`, `__contains__`, `__call__`, `__bool__`, `__hash__`.
+
+### Yazım Kolaylıkları
+
+```zdl
+let fiyat = 1234.5
+print("{fiyat:.2f} {fiyat:,.0f} [{'sol':<6}]")    # biçim: Python'daki gibi
+let metin = """Birden çok
+satır"""
+print(0xFF, 1_000_000, 1.5e3, 6 & 3)
+if fiyat is not none: print("tek satırda")
+
+match -1:
+    case -1: print("eksi bir")
+    case int(): print("başka tam sayı")
+    case _: pass
+```
+
+Ayrıca: `type(x)`, `isinstance(x, int)`, `list`, `tuple`, `dict`, `set`, `ord`, `chr`, `abs`, `round`,
+`min`, `max`; `liste.extend`, `metin.title`, `sozluk.setdefault`; `for satir in dosya:`.
 
 ---
 
@@ -1260,10 +1347,10 @@ ZDL iki tür hata ayırır:
 
 | Tür | Kaynak | Yakalanır? |
 |-----|--------|------------|
-| **`ZdlRuntimeError`** | Dil hataları (`1/0`, tanımsız değişken) | ❌ Program çöker (satır + işaretçi + `Hint` gösterilir) |
-| **`ZdlThrowable`** | Kullanıcı `throw` ve `assert` hataları | ✅ `catch` yakalar |
+| **Veri hatası** | `throw`, `assert`, `int("x")`, `1 / 0`, `liste[99]`, olmayan dosya | ✅ `catch` yakalar |
+| **Programlama hatası** | Tanımsız isim, sabite atama, yanlış argüman sayısı, sonsuz özyineleme | ❌ Program durur (satır + işaretçi + `Hint` gösterilir) |
 
-**Bu ayrım bilinçlidir** — dil hataları gerçek hatalardır, gizlenmemeli.
+**Bu ayrım bilinçlidir** — programlama hataları gizlenmemeli, düzeltilmelidir.
 v0.2.0'dan itibaren her iki tür de kaynak satırı ve kolon işaretçisiyle
 gösterilir; tanımsız isimlerde yakın isim önerisi (`Hint`) eklenir.
 
@@ -1310,7 +1397,7 @@ try:
 catch ValueError:
     print("ValueError yakalandı")
 
-# 3. Bare catch (her şey)
+# 3. Türsüz catch (bütün veri hataları)
 try:
     throw RuntimeError("mesaj")
 catch:
@@ -1344,8 +1431,10 @@ catch:
 
 #### Hata Sınıfları
 
-`ValueError`, `TypeError`, `RuntimeError`, `KeyError`,
-`IndexError`, `ZeroDivisionError`, `RangeError`, `AssertionError`
+`ValueError`, `TypeError`, `RuntimeError`, `KeyError`, `IndexError`, `ZeroDivisionError`,
+`OverflowError`, `RangeError`, `AssertionError`, `EOFError`, `OSError`, `FileNotFoundError`
+(`OSError` bunu da yakalar). Hepsi `Error`'dan türer; `class Hatam(ValueError):` ile kendi
+sınıfını yazabilirsin. Yerleşik hatalarda `as e` mesaj metnini, kendi sınıfında nesneyi verir.
 
 ---
 
@@ -1376,12 +1465,17 @@ Tüm modüller ve builtin'ler doğrudan erişilebilir; kendi `.zd` dosyalarını
 | `filter(fn, x)` | Filtrele | `filter(fn(n): n>1, [1,2])` |
 | `reduce(fn, x, init)` | İndirge | `reduce(fn(a,b): a+b, [1,2], 0)` |
 | `open(path, mode)` | Dosya aç (`r`, `w`, `a`, ...) | `open("a.txt", "w")` |
+| `input(soru)` | Kullanıcıdan metin al | `int(input("Yaş: "))` |
+| `type(x)`, `isinstance(x, T)` | Tür | `isinstance(5, (int, float))` |
+| `list`, `tuple`, `dict`, `set` | Dönüştür | `list(0..3)` |
+| `min`, `max` | En küçük / büyük | `max(liste, key=len)` |
+| `abs`, `round` | Mutlak değer, yuvarla | `round(2.567, 1)` |
+| `ord`, `chr` | Karakter ↔ kod | `ord("a")` |
 
 ### `math` Modülü
 
 Hazır gelir; `import math`, `from math import sqrt` ve `import math.stats as st` de çalışır.
-Python'un `math` modülündeki bütün isimler vardır. İsimli argüman olmadığından seçenekler
-sırayla verilir: `math.isclose(a, b, 0.01)`, `math.prod(liste, 10)`.
+Python'un `math` modülündeki bütün isimler vardır.
 
 | Grup | İsimler |
 |------|---------|
@@ -1488,7 +1582,7 @@ zdl
 ```
 
 ```
-ZDL 0.3.2 — ZeroDay Language
+ZDL 0.4.0 — ZeroDay Language
 Etkileşimli kabuk. Çıkış için .quit veya Ctrl+D
 
 >>> let x = 5
@@ -1730,7 +1824,7 @@ zdl-lang/
 │   ├── project.py          # Proje kökü
 │   ├── toml_lite.py        # zdl.toml okuma/yazma
 │   └── __main__.py         # `python -m zdl` için
-├── examples/               # Örnek .zd dosyaları (phase2–22, utils.zd)
+├── examples/               # Örnek .zd dosyaları (phase2–24, tahmin.zd, utils.zd)
 ├── tests/                  # unittest regresyon paketi
 ├── scripts/build.py        # PyInstaller derleme betiği
 ├── vscode-extension/       # VS Code uzantısı (kurulum: INSTALL.md §5)
@@ -1797,7 +1891,9 @@ Her `Environment` bir `parent`'a sahiptir. `get` zincirleme arar,
 | Pipe | Yok | `\|>` |
 | Range | `range()` fonksiyonu | `..` / `..=` operatörü |
 | Hata sınıfı | `Exception` tabanlı | `ZdlThrowable` |
-| Dil hataları | Exception | `ZdlRuntimeError` (yakalanmaz) |
+| Tanımsız isim, yanlış argüman sayısı | Yakalanabilir | Yakalanmaz, program durur |
+| Varsayılan argüman | Bir kez hesaplanır | Her çağrıda hesaplanır |
+| `isinstance(True, int)` | `True` | `false` |
 
 ---
 
@@ -1839,11 +1935,11 @@ ise builtin olarak hazırdır.
 **Evet.** `class B(A):`, `super()` ve v0.3.0'dan beri çoklu kalıtım
 (`class D(B, C):`) desteklenir.
 
-### `ZdlRuntimeError` neden yakalanmıyor?
+### Bazı hatalar neden yakalanmıyor?
 
-**Bilinçli tasarım.** Dil hataları (`1/0`, `undefined variable`,
-`wrong arg count`) **gerçek programlama hataları** — yakalanıp
-gizlenmemeli. Kullanıcı hataları `throw` ile fırlatılır ve `catch` yakalar.
+**Bilinçli tasarım.** Tanımsız isim, sabite atama ve yanlış argüman sayısı **programlama
+hatalarıdır**; `catch:` bunları gizleseydi bulmak zorlaşırdı. `int("x")` veya olmayan dosya gibi
+veri hataları v0.4.0'dan beri yakalanır.
 
 ### Performans nasıl?
 
@@ -1858,8 +1954,8 @@ for i in 0..100000:
 
 ### Windows'ta çalışır mı?
 
-Teorik olarak evet (sadece Python stdlib). Test edilen platform:
-CachyOS Linux x86_64. Windows/macOS'ta denenmedi.
+Evet. Kurulum programı ve testler her sürümde Windows'ta çalıştırılır; macOS paketi de
+otomatik derlenip denenir.
 
 ### Katkı yapabilir miyim?
 
@@ -1906,15 +2002,22 @@ Evet! Bkz. [Katkı](#katkı).
 - ✅ Dosya I/O (`open`)
 - ✅ Daha iyi hata mesajları (kaynak satırı, işaretçi, yakın isim önerisi)
 
-### v0.3.0 (mevcut)
+### v0.4.0 (mevcut)
+
+- ✅ `input()`, veri hatalarını yakalama, kendi hata sınıfların
+- ✅ Varsayılan ve isimli argümanlar, `**kwargs`, sınıflarda işleçler
+- ✅ `"{x:.2f}"`, `"""`, `0xFF`, bit işlemleri, `is`, tek satırlık bloklar
+
+### v0.3.0
 
 - ✅ `with`, `*args`, dekoratörler, çoklu kalıtım
 - ✅ `zdl run` / `check` / `test` / `fmt` ve `.zdlib` paket yöneticisi
 - ✅ Dil sunucusu (`zdl lsp`) ve VS Code uzantısı
 - ✅ Python gerektirmeyen tek dosyalık paket
 
-### v0.4.0 (plan)
+### v0.5.0 (plan)
 
+- ⬜ Hız ve daha derin özyineleme
 - ⬜ `async` / `await`
 - ⬜ Generators (`yield`)
 - ⬜ Type hints
@@ -1993,7 +2096,7 @@ MIT Lisansı — detaylar için `LICENSE` dosyasına bakın.
 
 <div align="center">
 
-**ZDL v0.3.2** — ZeroDay Language
+**ZDL v0.4.0** — ZeroDay Language
 
 _"Python kadar okunaklı, biraz daha dürüst, biraz daha güçlü."_
 

@@ -2,7 +2,7 @@
   "name": "zdl-lang",
   "displayName": "ZDL — ZeroDay Language",
   "description": "ZDL (.zd) için renklendirme, hata gösterimi, tamamlama, biçimlendirme ve çalıştırma komutu",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "zeroday-club",
   "license": "MIT",
   "repository": {
