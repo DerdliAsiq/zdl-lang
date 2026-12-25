@@ -3,6 +3,7 @@ $ErrorActionPreference = "Stop"
 if (-not $env:CI) { throw "Bu betik kullanıcı PATH'ini değiştirir; yalnızca CI'da çalışır." }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8  # ZDL yönlendirilmiş çıktıyı UTF-8 yazar
 $app = "$env:LOCALAPPDATA\Programs\zdl"
+$python = (Get-Command python).Source  # aşağıda PATH kısaltılıyor
 $quiet = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
 
 # Genişletilmemiş ham değer: %USERPROFILE% gibi girdiler bozulmamalı
@@ -36,7 +37,7 @@ cmd /c "zdl run yok.zd 2>nul"
 Check ($LASTEXITCODE -eq 1) "başlatıcı çıkış kodunu iletir"
 
 # Asıl iddia: kurulan ZDL, Python'dan hızlı
-$speed = python benchmarks\run.py --zdl "$app\zdl.exe" --min 1.0 2>&1 | Out-String
+$speed = & $python benchmarks\run.py --zdl "$app\zdl.exe" --min 1.0 2>&1 | Out-String
 $speed
 Check ($LASTEXITCODE -eq 0) "bütün hız testlerinde Python'dan hızlı: $speed"
 
