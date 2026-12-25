@@ -52,6 +52,9 @@ class ExampleFileTests(unittest.TestCase):
         "phase20.zd": ["5", "Kalem: 10", "done"],
         "phase21.zd": ["kapat db ValueError\nyakalandı: bozuk\nmerhaba\n6 10 11",
                        "çağrı [1, 2]\n30\nD>B>C>A\ndone"],
+        "phase22.zd": ["4.0 3.0 120 12\n5.0 10 true\n[2, 3, 5, 7, 11, 13, 17, 19]",
+                       "{2: 3, 3: 2, 5: 1} [1, 2, 3, 4, 6, 12] 55\n1 3 10 [15, 15]",
+                       "85 87.5 81.25\n5 [[5, 5], [5, 10]]\n[1, 3]\n6.0\n3.0\n1.414214\ndone"],
         "utils.zd": [],
     }
 
@@ -526,9 +529,9 @@ class DocumentationTests(unittest.TestCase):
 
     def test_version_and_changelog(self):
         from zdl import __version__
-        self.assertEqual(__version__, "0.3.1")
+        self.assertEqual(__version__, "0.3.2")
         with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
-            self.assertIn("## [0.3.1]", f.read())
+            self.assertIn("## [0.3.2]", f.read())
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""zdl.toml için minimal TOML okuyucu/yazıcı (Python 3.8+ uyumlu)."""
+"""zdl.toml için minimal TOML okuyucu/yazıcı (tomllib 3.11 ile geldi)."""
 
 import os
 import re

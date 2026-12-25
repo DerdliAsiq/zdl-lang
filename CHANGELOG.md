@@ -4,6 +4,22 @@ ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [0.3.2] — 2026-12-25
+
+### Added
+- `math`, Python'un `math` modülündeki bütün isimleri içerir (41 yeni: `asin`, `factorial`,
+  `comb`, `hypot`, `isclose`, `gamma` ...)
+- `math` ekleri: `min`, `max`, `clamp`, `sign`, `lerp`, `remap`, `is_prime`, `primes`,
+  `next_prime`, `factorize`, `divisors`, `fib`, `digits`, `phi`
+- `math.stats`, `math.matrix` ve `math.calculus` alt modülleri
+- Yerleşik modüller `import` ile de alınabilir: `import math`, `from math import sqrt`
+
+### Changed
+- Kaynak koddan çalıştırmak için en düşük sürüm Python 3.10 (hazır paketler etkilenmez)
+
+### Fixed
+- `os` fonksiyonları değişkene atanabilir ve `map` gibi fonksiyonlara verilebilir
+
 ## [0.3.1] — 2026-12-25
 
 ### Added

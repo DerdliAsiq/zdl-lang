@@ -8,8 +8,8 @@
 
 ZeroDay Club için eğitim amaçlı geliştirilmiş, Python'dan esinlenmiş programlama dili.
 
-[![Version](https://img.shields.io/badge/version-0.3.1-blue.svg)]()
-[![Python](https://img.shields.io/badge/python-3.8%2B-yellow.svg)]()
+[![Version](https://img.shields.io/badge/version-0.3.2-blue.svg)]()
+[![Python](https://img.shields.io/badge/python-3.10%2B-yellow.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 [![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)]()
 
@@ -134,7 +134,7 @@ içi modül yolları için bkz. [INSTALL.md](INSTALL.md).
 
 ### Gereksinimler
 
-- Kaynak koddan: **Python 3.8+** (standart kütüphane yeterli)
+- Kaynak koddan: **Python 3.10+** (standart kütüphane yeterli)
 - **Hiçbir dış bağımlılık yok** — sadece Python stdlib
 - Paket derlemek için isteğe bağlı: `pip install -e ".[build]"` (PyInstaller)
 - Platform: Linux, macOS, Windows (test edilen: CachyOS Linux)
@@ -1379,31 +1379,49 @@ Tüm modüller ve builtin'ler doğrudan erişilebilir; kendi `.zd` dosyalarını
 
 ### `math` Modülü
 
-| Sabit/Fonksiyon | Açıklama |
-|-----------------|----------|
-| `math.pi` | π ≈ 3.14159... |
-| `math.e` | e ≈ 2.71828... |
-| `math.tau` | 2π ≈ 6.28318... |
-| `math.inf` | Sonsuzluk |
-| `math.sqrt(x)` | Karekök |
-| `math.pow(x, y)` | x^y (float) |
-| `math.abs(x)` | Mutlak değer |
-| `math.floor(x)` | Aşağı yuvarla |
-| `math.ceil(x)` | Yukarı yuvarla |
-| `math.round(x)` | En yakına yuvarla |
-| `math.sin(x)` | Sinüs |
-| `math.cos(x)` | Kosinüs |
-| `math.tan(x)` | Tanjant |
-| `math.atan2(y, x)` | Arktanjant 2 |
-| `math.log(x)` | Doğal logaritma |
-| `math.log2(x)` | Log₂ |
-| `math.log10(x)` | Log₁₀ |
-| `math.exp(x)` | e^x |
-| `math.gcd(a, b)` | En büyük ortak bölen |
-| `math.degrees(x)` | Radyan → derece |
-| `math.radians(x)` | Derece → radyan |
-| `math.isnan(x)` | NaN mı? |
-| `math.isinf(x)` | Sonsuz mu? |
+Hazır gelir; `import math`, `from math import sqrt` ve `import math.stats as st` de çalışır.
+Python'un `math` modülündeki bütün isimler vardır. İsimli argüman olmadığından seçenekler
+sırayla verilir: `math.isclose(a, b, 0.01)`, `math.prod(liste, 10)`.
+
+| Grup | İsimler |
+|------|---------|
+| Sabitler | `pi`, `e`, `tau`, `inf`, `nan`, `phi` (altın oran) |
+| Kök, üs, logaritma | `sqrt`, `cbrt`, `isqrt`, `pow`, `exp`, `exp2`, `expm1`, `log`, `log2`, `log10`, `log1p` |
+| Trigonometri | `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `degrees`, `radians` |
+| Hiperbolik | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` |
+| Yuvarlama, kalan | `floor`, `ceil`, `trunc`, `round`, `abs`, `fabs`, `fmod`, `modf`, `remainder`, `copysign` |
+| Toplam, uzaklık | `fsum`, `prod`, `sumprod`, `dist`, `hypot`, `fma` |
+| Sayma | `factorial`, `comb`, `perm`, `gcd`, `lcm` |
+| Özel fonksiyonlar | `gamma`, `lgamma`, `erf`, `erfc` |
+| Ondalık sayılar | `isclose`, `isfinite`, `isinf`, `isnan`, `ulp`, `nextafter`, `frexp`, `ldexp` |
+
+**Python'un `math` modülünde olmayanlar:**
+
+| Fonksiyon | Açıklama |
+|-----------|----------|
+| `math.min(...)`, `math.max(...)` | En küçük / en büyük: `min(3, 1)` veya `min([3, 1])` |
+| `math.is_prime(n)` | Asal mı? 3,3 × 10²⁴'e kadar kesin, üstünde yanılma olasılığı yok denecek kadar az |
+| `math.primes(n)`, `math.next_prime(n)` | n'ye kadar (dahil) asallar; n'den sonraki asal |
+| `math.factorize(n)`, `math.divisors(n)` | `{2: 3, 3: 2, 5: 1}`; bölenler |
+| `math.fib(n)`, `math.digits(n, taban)` | n. Fibonacci; basamak listesi (taban varsayılan 10) |
+| `math.clamp(x, alt, ust)`, `math.sign(x)` | Aralığa sıkıştır; işaret (-1, 0, 1) |
+| `math.lerp(a, b, t)` | a ile b arasında t oranındaki değer |
+| `math.remap(x, a1, a2, b1, b2)` | x'i bir aralıktan diğerine taşır |
+
+| Alt modül | Fonksiyonlar |
+|-----------|--------------|
+| `math.stats` | `mean`, `median`, `mode`, `variance`, `stdev` (örneklem, n−1), `quantile(veri, q)`, `correlation(x, y)` |
+| `math.matrix` | `identity(n)`, `transpose`, `add`, `mul`, `det`, `inverse`, `solve(A, b)`, `dot`, `cross` |
+| `math.calculus` | `derivative(f, x)`, `integrate(f, a, b)`, `root(f, a, b)` — yaklaşık sonuç verir |
+
+```zdl
+print(math.stats.median([3, 1, 2]))                    # 2
+print(math.matrix.solve([[2, 1], [1, 3]], [5, 10]))    # [1, 3]
+print(math.calculus.integrate(fn(x): x ** 2, 0, 3))    # yaklaşık 9
+```
+
+Tam sayılı matrislerde `det`, `inverse` ve `solve` hesabı kesirle yapılır, yuvarlama hatası
+birikmez. `root` için f(a) ile f(b) ters işaretli olmalıdır.
 
 ### `random` Modülü
 
@@ -1470,7 +1488,7 @@ zdl
 ```
 
 ```
-ZDL 0.3.1 — ZeroDay Language
+ZDL 0.3.2 — ZeroDay Language
 Etkileşimli kabuk. Çıkış için .quit veya Ctrl+D
 
 >>> let x = 5
@@ -1706,12 +1724,13 @@ zdl-lang/
 │   ├── stdlib.py           # open, os, sys, json (v0.2.0)
 │   ├── checker.py          # Kapsam analizi (`zdl check`)
 │   ├── formatter.py        # `zdl fmt`
+│   ├── mathlib.py          # Yerleşik `math` modülü
 │   ├── lsp.py              # Dil sunucusu (`zdl lsp`)
 │   ├── packages.py         # `.zdlib` paket yöneticisi
 │   ├── project.py          # Proje kökü
 │   ├── toml_lite.py        # zdl.toml okuma/yazma
 │   └── __main__.py         # `python -m zdl` için
-├── examples/               # Örnek .zd dosyaları (phase2–21, utils.zd)
+├── examples/               # Örnek .zd dosyaları (phase2–22, utils.zd)
 ├── tests/                  # unittest regresyon paketi
 ├── scripts/build.py        # PyInstaller derleme betiği
 ├── vscode-extension/       # VS Code uzantısı (kurulum: INSTALL.md §5)
@@ -1765,7 +1784,7 @@ Her `Environment` bir `parent`'a sahiptir. `get` zincirleme arar,
 | `x = 5` (mutable) | `let x = 5` (immutable) |
 | — | `var x = 5` (mutable) |
 | `range(5)` | `0..5` |
-| `import math` | `math.sqrt(...)` (builtin) veya `import utils` |
+| `import math` | `import math` (isteğe bağlı; `math` hazır gelir) |
 
 ### Davranış
 
@@ -1974,7 +1993,7 @@ MIT Lisansı — detaylar için `LICENSE` dosyasına bakın.
 
 <div align="center">
 
-**ZDL v0.3.1** — ZeroDay Language
+**ZDL v0.3.2** — ZeroDay Language
 
 _"Python kadar okunaklı, biraz daha dürüst, biraz daha güçlü."_
 

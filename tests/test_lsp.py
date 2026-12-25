@@ -120,6 +120,11 @@ class LspTests(unittest.TestCase):
         self.assertIn("sqrt", self._labels(0, 5))
         self._change("os.path.ex")
         self.assertEqual(self._labels(0, 10) & {"exists", "print"}, {"exists"})
+        self._change("import math.stats as st\nimport math")
+        self._change("import math.stats as st\nimport math\nst.")
+        self.assertIn("median", self._labels(2, 3))
+        self._change("import math.stats as st\nimport math\nmath.matrix.")
+        self.assertIn("det", self._labels(2, 12))
         self._change("bilinmeyen.")
         self.assertEqual(self._labels(0, 11), set())
 

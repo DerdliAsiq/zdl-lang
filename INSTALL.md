@@ -40,7 +40,7 @@ Paket kaynak koddan derlendiğinde `PyInstaller` kullanılır (aşağıya bakın
 
 ## 2. Kaynak koddan (geliştirici)
 
-Gereksinim: **Python 3.8+**, harici bağımlılık yok.
+Gereksinim: **Python 3.10+**, harici bağımlılık yok.
 
 ```bash
 git clone https://github.com/DerdliAsiq/zdl-lang.git

@@ -213,7 +213,11 @@ class Server:
         if member:
             # Yalnızca yerleşik modüllerin üyeleri bilinir (math., os.path.)
             root, *path = member.group(1)[:-1].split(".")
-            target = builtins.get(root, [None])[0] if root not in symbols else None
+            if root in symbols:  # `import math as m` yerleşik modülü gösterebilir
+                m = re.fullmatch(r"import (\w+)((?:\.\w+)*)( as \w+)?", symbols[root].detail)
+                root = m.group(1) if m else None
+                path = (m.group(2).split(".")[1:] if m and m.group(3) else []) + path
+            target = builtins.get(root, [None])[0]
             for part in path:
                 target = target.attrs.get(part) if isinstance(target, Module) else None
             if not isinstance(target, Module):

@@ -1,6 +1,6 @@
 # ZDL Dil Şartnamesi (SPEC.md)
 
-**Sürüm:** 0.3.1 · **Tarih:** 2026-12-25 · **Referans uygulama:** `zdl/` (Python 3.8+)
+**Sürüm:** 0.3.2 · **Tarih:** 2026-12-25 · **Referans uygulama:** `zdl/` (Python 3.10+)
 
 Bu belge ZDL'nin sözdizimini ve çalışma zamanı davranışını yazarak
 tanımlar. Referans: `README.md` (kullanım rehberi), `PLAN.md` (geliştirme
@@ -264,7 +264,9 @@ Kurulum sırasında kitabxana kodu **asla otomatik çalıştırılmaz**.
 Paket adı yalnızca harf, rakam, `-` ve `_` içerir (`-` ile başlayamaz).
 `zdl pack` adı `.` ile başlayan dosya ve klasörleri pakete koymaz.
 
-Yerleşik modüller: `math`, `random`, `time`, `os`, `sys`, `json`;
+Yerleşik modüller: `math` (alt modülleri `math.stats`, `math.matrix`, `math.calculus`),
+`random`, `time`, `os`, `sys`, `json`. Hazır gelirler; `import math`, `import math as m` ve
+`from math import sqrt` da geçerlidir. Arama yollarında aynı adlı `.zd` dosyası varsa o alınır;
 yerleşik fonksiyonlar: `print`, `len`, `str`, `int`, `float`, `bool`,
 `range`, `sum`, `sorted`, `reversed`, `enumerate`, `zip`, `any`, `all`,
 `map`, `filter`, `reduce`, `open`.

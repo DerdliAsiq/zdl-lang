@@ -75,14 +75,14 @@ class ZdlFile:
 
 def _wrap(fn, name):
     """Python istisnalarını ZdlRuntimeError'a çeviren builtin sarmalayıcı."""
-    def call(args, line=None, col=None):
+    def call(args):
         try:
             return fn(*args)
         except ZdlRuntimeError:
             raise
         except (OSError, ValueError, TypeError, KeyError, IndexError) as e:
-            raise ZdlRuntimeError(f"{name}(): {type(e).__name__}: {e}", line, col)
-    return call
+            raise ZdlRuntimeError(f"{name}(): {type(e).__name__}: {e}")
+    return BuiltinFunction(name, call)
 
 
 def _builtin_open(ev, args, line=None, col=None):

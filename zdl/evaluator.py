@@ -249,6 +249,10 @@ class Module:
         return f"<module {self.name}>"
 
 
+# Ön tanımlıdır; `import` ile de alınabilir
+BUILTIN_MODULES = ("math", "random", "time", "os", "sys", "json")
+
+
 class ModuleLoader:
     """`.zd` dosyalarından modül yükler, önbelleğe alır ve döngüsel import'u engeller."""
 
@@ -523,7 +527,8 @@ class Evaluator:
                          "RangeError", "AssertionError"):
             b.define(err_name, ErrorClass(err_name), False)
         self._install_modules()
-        from . import stdlib
+        from . import mathlib, stdlib
+        mathlib.install(self)
         stdlib.install(self)
 
     def _builtin_print(self, args):
@@ -593,37 +598,10 @@ class Evaluator:
         return all(self._truthy(x) for x in args[0])
 
     def _install_modules(self):
-        import math as _math
         import random as _random
         import time as _time
 
         b = self.global_env
-
-        m = Module("math")
-        m.attrs["pi"] = _math.pi
-        m.attrs["e"] = _math.e
-        m.attrs["tau"] = _math.tau
-        m.attrs["inf"] = _math.inf
-        m.attrs["sqrt"] = BuiltinFunction("sqrt", lambda a: _math.sqrt(*a))
-        m.attrs["pow"] = BuiltinFunction("pow", lambda a: _math.pow(*a))
-        m.attrs["abs"] = BuiltinFunction("abs", lambda a: abs(*a))
-        m.attrs["floor"] = BuiltinFunction("floor", lambda a: _math.floor(*a))
-        m.attrs["ceil"] = BuiltinFunction("ceil", lambda a: _math.ceil(*a))
-        m.attrs["round"] = BuiltinFunction("round", lambda a: round(*a))
-        m.attrs["sin"] = BuiltinFunction("sin", lambda a: _math.sin(*a))
-        m.attrs["cos"] = BuiltinFunction("cos", lambda a: _math.cos(*a))
-        m.attrs["tan"] = BuiltinFunction("tan", lambda a: _math.tan(*a))
-        m.attrs["atan2"] = BuiltinFunction("atan2", lambda a: _math.atan2(*a))
-        m.attrs["log"] = BuiltinFunction("log", lambda a: _math.log(*a))
-        m.attrs["log2"] = BuiltinFunction("log2", lambda a: _math.log2(*a))
-        m.attrs["log10"] = BuiltinFunction("log10", lambda a: _math.log10(*a))
-        m.attrs["exp"] = BuiltinFunction("exp", lambda a: _math.exp(*a))
-        m.attrs["gcd"] = BuiltinFunction("gcd", lambda a: _math.gcd(*a))
-        m.attrs["degrees"] = BuiltinFunction("degrees", lambda a: _math.degrees(*a))
-        m.attrs["radians"] = BuiltinFunction("radians", lambda a: _math.radians(*a))
-        m.attrs["isnan"] = BuiltinFunction("isnan", lambda a: _math.isnan(*a))
-        m.attrs["isinf"] = BuiltinFunction("isinf", lambda a: _math.isinf(*a))
-        b.define("math", m, False)
 
         r = Module("random")
         r.attrs["random"] = BuiltinFunction("random", lambda a: _random.random())
@@ -816,15 +794,6 @@ class Evaluator:
                 fn = target.attrs[name]
                 if self._is_callable(fn) or isinstance(fn, (Class, ErrorClass)):
                     return self._call_value(fn, args, line, col)
-                if callable(fn):
-                    try:
-                        return fn(args)
-                    except ZdlRuntimeError:
-                        raise
-                    except Exception as e:
-                        raise ZdlRuntimeError(
-                            f"{type(e).__name__}: {e}", line, col,
-                        )
                 raise ZdlRuntimeError(
                     f"'{target.name}.{name}' is not callable", line, col,
                 )
@@ -1087,16 +1056,35 @@ class Evaluator:
             else:
                 env.set(name, val, stmt.line, stmt.col)
 
+    def _builtin_module(self, path):
+        """`math` veya `math.stats` gibi yerleşik modül; değilse None."""
+        root, *rest = path.split(".")
+        if root not in BUILTIN_MODULES:
+            return None
+        module = self.global_env.values[root][0]
+        for part in rest:
+            module = module.attrs.get(part) if isinstance(module, Module) else None
+        return module if isinstance(module, Module) else None
+
+    def _bind_module(self, name, module, env):
+        # Aynı modülü yeniden bağlamak hata değildir (`import a.b` + `import a.c`, `import math`)
+        if name not in env.values or env.values[name][0] is not module:
+            env.define(name, module, mutable=False)
+
     def _exec_import(self, stmt, env):
+        builtin = None
+        if self.module_loader._find_file(stmt.module_path) is None:  # kullanıcının dosyası önce
+            builtin = self._builtin_module(stmt.module_path)
+        if builtin is not None and isinstance(stmt, ast.ImportStmt) and not stmt.alias:
+            root = stmt.module_path.split(".")[0]
+            self._bind_module(root, self.global_env.values[root][0], env)
+            return
         if isinstance(stmt, ast.ImportStmt) and not stmt.alias and "." in stmt.module_path:
             module = self.module_loader.load_package(stmt.module_path,
                                                      stmt.line, stmt.col)
-            name = stmt.module_path.split(".")[0]
-            # `import a.b` ve `import a.c` aynı `a`'yı paylaşır
-            if name not in env.values or env.values[name][0] is not module:
-                env.define(name, module, mutable=False)
+            self._bind_module(stmt.module_path.split(".")[0], module, env)
             return
-        module = self.module_loader.load(stmt.module_path, stmt.line, stmt.col)
+        module = builtin or self.module_loader.load(stmt.module_path, stmt.line, stmt.col)
         if isinstance(stmt, ast.ImportStmt):
             env.define(stmt.alias or stmt.module_path, module, mutable=False)
             return

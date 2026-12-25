@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-ZDL (ZeroDay Language) is an educational, Python-inspired language with a tree-walking interpreter written in Python 3.8+. Source files use the `.zd` extension. The interpreter has zero runtime dependencies; keep it that way (`toml_lite.py` exists because `tomllib` is not in 3.8).
+ZDL (ZeroDay Language) is an educational, Python-inspired language with a tree-walking interpreter written in Python 3.10+. Source files use the `.zd` extension. The interpreter has zero runtime dependencies; keep it that way (`toml_lite.py` exists because `tomllib` is not in 3.10).
 
 ## Commands
 
@@ -28,7 +28,7 @@ Pipeline: `Lexer(source).tokenize()` -> `Parser(tokens).parse_program()` -> `Eva
 - **String interpolation** is handled in the parser: `parse_string_token` runs a nested Lexer and Parser on each `{...}`.
 - **Evaluator** dispatches with `isinstance` chains in `exec_stmt` / `eval_expr`. `Environment` stores `(value, mutable)` per name; blocks open child scopes, and redefining a name in the same scope is an error.
 - **Control flow** uses Python exceptions: `ReturnSignal`, `BreakSignal`, `ContinueSignal`.
-- **Built-ins** live in two places: core functions plus `math`/`random`/`time` in `evaluator.py`; `open`, `os`, `sys`, `json` in `stdlib.py`, installed through `stdlib.install(ev)`. Built-in modules are predefined globals and need no import.
+- **Built-ins** live in three places: core functions plus `random`/`time` in `evaluator.py`; `math` in `mathlib.py`; `open`, `os`, `sys`, `json` in `stdlib.py`; the last two are installed through `install(ev)`. Built-in modules are predefined globals and need no import, but `import math` also works (`BUILTIN_MODULES`); a user's `.zd` file with the same name wins.
 - **Imports**: `ModuleLoader` runs each `.zd` module in a new Evaluator that shares the loader, so the cache and cycle detection apply across modules. `cli._search_paths` sets the order: script directory, cwd, `.zdl/lib/*/src`, then `sys._MEIPASS` in frozen builds.
 - **Checker** (`checker.py`) is scope-aware: `Analysis` opens one `Scope` per block and resolves every name; names in a scope are visible regardless of order. Built-in names come from a fresh `Evaluator`. New AST nodes that bind names or open blocks need a branch in `Analysis._hoist` / `Analysis._visit`. `lsp.py` answers editor requests from the same `Analysis`, keeping the last valid one while the code does not parse.
 - **Functions** keep the `Evaluator` of the file that defined them, so errors point at the right file. `super()` finds its class through the hidden `<class>` binding in the call environment.
