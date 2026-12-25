@@ -419,9 +419,24 @@ def tararchive():  # Python: tarfile
             return member.read().decode("utf-8")
 
     def extract(archive, folder="."):
-        if not hasattr(tarfile, "data_filter"):  # eski yamalarda klasör dışına yazılabilir
-            raise OSError("extracting tar files safely needs a newer Python")
+        target = os.path.abspath(to_string(folder))
         with tarfile.open(to_string(archive)) as t:
-            t.extractall(to_string(folder), filter="data")
+            if hasattr(tarfile, "data_filter"):
+                t.extractall(target, filter="data")
+                return
+            # 3.10'un eski yamalarında `filter` yok: klasör dışına yazmayı kendimiz engelleriz
+            import shutil
+            for member in t.getmembers():
+                path = os.path.abspath(os.path.join(target, member.name))
+                if (member.islnk() or member.issym() or member.isdev()
+                        or os.path.commonpath([target, path]) != target):
+                    raise OSError(f"unsafe tar member: {member.name}")
+                if member.isdir():
+                    os.makedirs(path, exist_ok=True)
+                elif member.isfile():
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    source = t.extractfile(member)
+                    with open(path, "wb") as out:
+                        shutil.copyfileobj(source, out)
 
     return {"create": create, "names": names, "read": read, "extract": extract}
