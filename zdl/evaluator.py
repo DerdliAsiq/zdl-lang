@@ -1,7 +1,9 @@
 """Derlenmiş ZDL programlarını çalıştırır ve modülleri yükler."""
 
+import gc
 import os
 import sys
+from types import ModuleType
 
 from . import mathlib, stdlib
 from .compiler import Compiler, Scope
@@ -125,11 +127,13 @@ class Evaluator:
         self.interactive = interactive
         self.builtins = make_builtins(argv or ())
         self.scope = Scope(None, None)  # üst düzey değişkenler
-        self.globals = {
+        # Gerçek modül sözlüğü: PyPy üst düzey değişkenleri ancak bunda hızlandırır
+        self.globals = ModuleType("zdl").__dict__
+        self.globals.update({
             **HELPERS, **{f"$v_{name}": value for name, value in self.builtins.items()},
             "$import": self._import, "$member": _member, "$rebind": _rebind,
             "$bound_method": _bound_method, "$dynamic": self._dynamic,
-        }
+        })
 
     def _import(self, path, package):
         return self.module_loader.load_package(path) if package else self.module_loader.load(path)
@@ -173,6 +177,8 @@ class Evaluator:
             self.globals.update(constants)
             self.globals["$result"] = None
             sys.setrecursionlimit(max(depth, _DEPTH))
+            if hasattr(gc, "freeze"):  # derleyicinin nesnelerini her toplamada yeniden gezme
+                gc.freeze()
             exec(code, self.globals)
         except ZdlError as e:
             raise convert(e) from None

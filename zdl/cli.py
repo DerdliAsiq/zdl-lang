@@ -7,8 +7,9 @@ from .parser import Parser
 from .evaluator import Evaluator
 from .errors import ZdlError, ZdlSyntaxError
 from .project import LIB_DIR, project_root
-from .repl import Repl
 
+
+_PACKAGE_COMMANDS = ("pack", "add", "install", "remove", "list", "publish")
 
 HELP = """Usage: zdl <command> [args...]
 
@@ -193,6 +194,7 @@ def main():
     args = sys.argv[1:]
 
     if not args:
+        from .repl import Repl
         Repl().run()
         return
 
@@ -221,8 +223,8 @@ def main():
         sys.exit(lsp.main())
 
     # Kitabxana komutları (zdl/packages.py)
-    from . import packages
-    if cmd in packages.COMMANDS:
+    if cmd in _PACKAGE_COMMANDS:
+        from . import packages  # ağ modülleri yavaş yüklenir; yalnızca gerekince
         packages.dispatch(cmd, args[1:])
         return
 

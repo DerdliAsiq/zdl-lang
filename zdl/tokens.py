@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 from enum import Enum, auto
 
 
@@ -94,13 +93,15 @@ class TokenType(Enum):
     EOF = auto()
 
 
-@dataclass
 class Token:
-    type: TokenType
-    value: object
-    line: int
-    col: int
-    quote: int = 1  # string'in açılış tırnağı sayısı (1 veya 3)
+    __slots__ = ("type", "value", "line", "col", "quote")
+
+    def __init__(self, type, value, line, col, quote=1):
+        self.type = type
+        self.value = value
+        self.line = line
+        self.col = col
+        self.quote = quote  # string'in açılış tırnağı sayısı (1 veya 3)
 
     def __repr__(self):
         return f"Token({self.type.name}, {self.value!r}, {self.line}:{self.col})"

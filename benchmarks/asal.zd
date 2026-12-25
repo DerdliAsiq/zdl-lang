@@ -1,0 +1,10 @@
+fn elek(n):
+    let asal = [true] * (n + 1)
+    var i = 2
+    while i * i <= n:
+        if asal[i]:
+            for j in range(i * i, n + 1, i):
+                asal[j] = false
+        i += 1
+    return [k for k in 2..=n if asal[k]]
+print(len(elek(4000000)))

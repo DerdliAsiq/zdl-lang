@@ -95,22 +95,18 @@ class BuiltinType(BuiltinFunction):
         return f"<type {self.name}>"
 
 
-class ZdlClass(type):
-    """ZDL sınıflarının sınıfı."""
+class ZdlObject:
+    """Bütün ZDL sınıflarının tabanı. Özel metaclass yok: CPython'da nesne üretimini yavaşlatır."""
 
-    def __repr__(cls):
-        return f"<{'error class' if cls in BUILTIN_ERRORS else 'class'} {cls.__name__}>"
-
-    def __setattr__(cls, name, value):
-        raise ZdlRuntimeError(f"Cannot set attribute '{name}' on 'class'")
-
-
-class ZdlObject(metaclass=ZdlClass):
     def __repr__(self):
         return f"<{type(self).__name__} object>"
 
     def __iter__(self):
         raise TypeError(f"'{type(self).__name__}' object is not iterable")
+
+
+def is_class(v):
+    return isinstance(v, type) and issubclass(v, ZdlObject)
 
 
 def _error_init(self, *args):
@@ -121,12 +117,12 @@ def _error_init(self, *args):
 
 
 def _error_classes():
-    classes = {"Error": ZdlClass("Error", (ZdlObject,), {"__init__": _error_init})}
+    classes = {"Error": type("Error", (ZdlObject,), {"__init__": _error_init})}
     for name in ("ValueError", "TypeError", "RuntimeError", "KeyError", "IndexError",
                  "ZeroDivisionError", "OverflowError", "RangeError", "AssertionError",
                  "OSError", "EOFError"):
-        classes[name] = ZdlClass(name, (classes["Error"],), {})
-    classes["FileNotFoundError"] = ZdlClass("FileNotFoundError", (classes["OSError"],), {})
+        classes[name] = type(name, (classes["Error"],), {})
+    classes["FileNotFoundError"] = type("FileNotFoundError", (classes["OSError"],), {})
     return classes
 
 
@@ -169,6 +165,8 @@ def literal(v, parents=()):
         return "true" if v else "false"
     if isinstance(v, str):
         return repr(v)
+    if is_class(v):
+        return f"<{'error class' if v in BUILTIN_ERRORS else 'class'} {v.__name__}>"
     if isinstance(v, FunctionType):
         return f"<fn {plain_name(v.__name__)}()>"
     if isinstance(v, MethodType):
@@ -200,11 +198,11 @@ _FUNCTIONS = (FunctionType, MethodType, BuiltinFunction, BuiltinFunctionType)
 _TYPE_NAMES = (
     ("none", type(None)), ("bool", bool), ("int", int), ("float", float), ("str", str),
     ("list", list), ("tuple", tuple), ("dict", dict), ("set", set), ("range", Range),
-    ("class", (ZdlClass, BuiltinType)), ("function", _FUNCTIONS),
+    ("class", (type, BuiltinType)), ("function", _FUNCTIONS),
 )
 _ZDL_NAMES = {"NoneType": "none", "builtin_function_or_method": "function",
               "ZdlFile": "file", "BuiltinFunction": "function", "BuiltinType": "class",
-              "ZdlClass": "class", "Module": "module", "Range": "range"}
+              "type": "class", "Module": "module", "Range": "range"}
 
 
 def type_name(v):
@@ -215,7 +213,7 @@ def type_name(v):
 
 def is_type(value, expected):
     """`isinstance(value, expected)`"""
-    if isinstance(expected, ZdlClass):
+    if is_class(expected):
         return isinstance(value, expected)
     if isinstance(expected, BuiltinType):
         return type_name(value) == expected.name
@@ -289,8 +287,8 @@ PYTHON_NAMES = frozenset(
 def _no_method(target, name):
     if isinstance(target, Module):
         return ZdlRuntimeError(f"module '{target._name}' has no method '{name}'")
-    if isinstance(target, (ZdlObject, ZdlClass)):
-        cls = target if isinstance(target, ZdlClass) else type(target)
+    if _is_open(target):
+        cls = target if isinstance(target, type) else type(target)
         return ZdlRuntimeError(f"'{cls.__name__}' has no method '{name}'")
     if not any(isinstance(target, cls) for cls, _ in _METHODS):
         return ZdlRuntimeError(f"Type '{type_name(target)}' has no methods")
@@ -299,7 +297,7 @@ def _no_method(target, name):
 
 def _is_open(target):
     """Nitelikleri doğrudan Python nitelikleri olan ZDL değerleri."""
-    return isinstance(target, (ZdlObject, ZdlClass, Module))
+    return isinstance(target, (ZdlObject, Module)) or is_class(target)
 
 
 def call_method(target, name, *args, **kwargs):
@@ -341,13 +339,20 @@ def get_attr(target, name):
         if name in target.__dict__:
             return target.__dict__[name]
         cls = type(target)
-    elif isinstance(target, ZdlClass):
+    elif is_class(target):
         cls = target
     else:
         raise ZdlRuntimeError(f"Type '{type_name(target)}' has no attribute '{name}'")
     if any(name in c.__dict__ for c in cls.__mro__ if c not in (object, ZdlObject)):
         return getattr(target, name)
     raise ZdlRuntimeError(f"'{cls.__name__}' has no attribute '{name}'")
+
+
+def set_attr(target, name, value):
+    """Sınıf veya fonksiyon olabilecek hedefe atama; yalnızca nesnelere izin verir."""
+    if not isinstance(target, ZdlObject):
+        raise ZdlRuntimeError(f"Cannot set attribute '{name}' on '{type_name(target)}'")
+    setattr(target, name, value)
 
 
 # ---------- sınıf kurma ----------
@@ -364,7 +369,7 @@ def _ignore_result(init):
 
 def make_class(name, bases, base_names, members):
     for base, base_name in zip(bases, base_names):
-        if not isinstance(base, ZdlClass):
+        if not is_class(base):
             raise ZdlRuntimeError(f"Cannot inherit from non-class '{base_name}'")
     if "__eq__" in members and "__hash__" not in members:
         members["__hash__"] = _unhashable
@@ -380,7 +385,7 @@ def make_class(name, bases, base_names, members):
             members["__init__"] = _ignore_result(init)
     members["__module__"] = "builtins"  # Python hata metinlerinde modül adı görünmesin
     try:
-        return ZdlClass(name, tuple(bases) or (ZdlObject,), members)
+        return type(name, tuple(bases) or (ZdlObject,), members)
     except TypeError as e:
         if "MRO" in str(e) or "duplicate base" in str(e) or "resolution order" in str(e):
             raise ZdlRuntimeError("Cannot create a consistent method resolution order "
@@ -477,7 +482,7 @@ def matches(error, expected=None):
         return False
     if expected is None:
         return True
-    if not isinstance(expected, ZdlClass):
+    if not is_class(expected):
         raise ZdlRuntimeError(f"'{to_string(expected)}' is not an error class")
     return issubclass(cls, expected)
 
@@ -794,7 +799,7 @@ def convert(e):
 
 # Derlenmiş kodun gördüğü yardımcılar; `$` ile başlayan isim ZDL'de yazılamaz
 HELPERS = {f"${fn.__name__}": fn for fn in (
-    Range, Box, to_string, is_type, same, call_method, get_attr, make_class, class_attr,
+    Range, Box, to_string, is_type, same, call_method, get_attr, set_attr, make_class, class_attr,
     class_method, make_property, fail, check_free, set_box, unpack, bad_unpack, first_bound, format_value,
     throw, assertion, matches, caught_value, enter, leave, convert, list, tuple, range, zip,
     enumerate, isinstance, len, super, staticmethod, classmethod, int, float, str, dict)}

@@ -1,0 +1,15 @@
+class Nokta:
+    fn __init__(self, x, y):
+        self.x = x
+        self.y = y
+    fn __add__(self, o):
+        return Nokta(self.x + o.x, self.y + o.y)
+    fn uzunluk(self):
+        return math.sqrt(self.x * self.x + self.y * self.y)
+var p = Nokta(0, 0)
+let adim = Nokta(1, 2)
+var toplam = 0.0
+for i in 0..1500000:
+    p = p + adim
+    toplam += p.uzunluk()
+print("{toplam:.3e}")

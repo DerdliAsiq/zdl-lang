@@ -16,7 +16,6 @@ from . import __version__, toml_lite
 from .errors import ZdlRuntimeError
 from .project import LIB_DIR, MANIFEST, project_root
 
-COMMANDS = {"pack", "add", "install", "remove", "list", "publish"}
 LOCKFILE = "zdl.lock"
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")

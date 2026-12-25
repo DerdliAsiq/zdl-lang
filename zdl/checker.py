@@ -1,7 +1,7 @@
 """Çalıştırmadan statik kontrol: sözdizimi + kapsam analizi (`zdl check`, `zdl lsp`)."""
 
 import re
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 
 from . import ast_nodes as ast
 from .errors import ZdlSyntaxError
@@ -293,8 +293,8 @@ class Analysis:
         elif isinstance(node, ast.DictComp):
             self._comprehension(node, [node.cond, node.key, node.value], scope)
         else:
-            for f in fields(node):
-                self._visit(getattr(node, f.name), scope)
+            for name in node.fields:
+                self._visit(getattr(node, name), scope)
 
 
 def analyze(source, filename="<input>"):

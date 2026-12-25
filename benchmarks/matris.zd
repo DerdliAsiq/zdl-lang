@@ -1,0 +1,14 @@
+fn carp(a, b, n):
+    let c = []
+    for i in 0..n:
+        let satir = []
+        for j in 0..n:
+            var t = 0
+            for k in 0..n:
+                t += a[i][k] * b[k][j]
+            satir.append(t)
+        c.append(satir)
+    return c
+let n = 180
+let a = [[(i * j) % 10 for j in 0..n] for i in 0..n]
+print(sum([sum(s) for s in carp(a, a, n)]))

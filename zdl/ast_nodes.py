@@ -1,360 +1,370 @@
-from dataclasses import dataclass, field
-from typing import Any, Optional
+"""ZDL soyut sözdizimi ağacının düğümleri.
+
+`dataclass` kullanılmaz: yüzden fazla sınıfı her açılışta yeniden üretmek programı yavaşlatır."""
 
 
-@dataclass
 class Node:
-    line: int = 0
-    col: int = 0
+    """Sınıf nitelikleri düğümün alanları ve varsayılanlarıdır; listeler her düğüme özeldir."""
+
+    fields = ()
+    _containers = ()
+    line = 0
+    col = 0
+
+    def __init_subclass__(cls):
+        cls.fields = tuple(name for name in vars(cls) if not name.startswith("__"))
+        cls._containers = tuple((name, type(vars(cls)[name])) for name in cls.fields
+                                if isinstance(vars(cls)[name], (list, dict)))
+
+    def __init__(self, **values):
+        for name, container in self._containers:
+            if name not in values:
+                values[name] = container()
+        self.__dict__.update(values)
+
+    def __repr__(self):
+        return f"{type(self).__name__}({', '.join(f'{k}={v!r}' for k, v in vars(self).items())})"
 
 
-@dataclass
 class IntLit(Node):
-    value: int = 0
+    value = 0
 
-@dataclass
+
 class FloatLit(Node):
-    value: float = 0.0
+    value = 0.0
 
-@dataclass
+
 class StrLit(Node):
-    value: str = ""
+    value = ""
 
-@dataclass
+
 class BoolLit(Node):
-    value: bool = False
+    value = False
 
-@dataclass
+
 class NoneLit(Node):
     pass
 
-@dataclass
+
 class InterpolatedStr(Node):
-    parts: list = field(default_factory=list)
+    parts = []
 
-@dataclass
+
 class FormattedValue(Node):  # "{ifade:.2f}"
-    expr: Node = None
-    spec: str = ""
+    expr = None
+    spec = ""
 
-@dataclass
+
 class Ident(Node):
-    name: str = ""
+    name = ""
 
-@dataclass
+
 class ListLit(Node):
-    elements: list = field(default_factory=list)
+    elements = []
 
-@dataclass
+
 class DictLit(Node):
-    entries: list = field(default_factory=list)   # list of (key_node, val_node)
+    entries = []  # list of (key_node, val_node)
 
-@dataclass
+
 class ListComp(Node):
-    element: Node = None
-    var: str = ""
-    iterable: Node = None
-    cond: Optional[Node] = None
-    generators: list = field(default_factory=list)  # [(var, iterable), ...]
+    element = None
+    var = ""
+    iterable = None
+    cond = None
+    generators = []  # [(var, iterable), ...]
 
-@dataclass
+
 class BinOp(Node):
-    op: Any = None
-    left: Node = None
-    right: Node = None
+    op = None
+    left = None
+    right = None
 
-@dataclass
+
 class UnaryOp(Node):
-    op: Any = None
-    operand: Node = None
+    op = None
+    operand = None
 
-@dataclass
+
 class Call(Node):
-    callee: Node = None
-    args: list = field(default_factory=list)
+    callee = None
+    args = []
 
-@dataclass
+
 class Spread(Node):  # çağrıda `*liste`
-    value: Node = None
+    value = None
 
-@dataclass
+
 class SpreadNamed(Node):  # çağrıda `**sozluk`
-    value: Node = None
+    value = None
 
-@dataclass
+
 class NamedArg(Node):  # çağrıda `ad=değer`
-    name: str = ""
-    value: Node = None
+    name = ""
+    value = None
 
-@dataclass
+
 class MethodCall(Node):
-    target: Node = None
-    name: str = ""
-    args: list = field(default_factory=list)
+    target = None
+    name = ""
+    args = []
 
-@dataclass
+
 class Index(Node):
-    target: Node = None
-    index: Node = None
+    target = None
+    index = None
 
-@dataclass
+
 class Ternary(Node):
-    cond: Node = None
-    then: Node = None
-    else_: Node = None
+    cond = None
+    then = None
+    else_ = None
 
-@dataclass
+
 class Lambda(Node):
-    params: list = field(default_factory=list)
-    rest: Optional[str] = None  # `*args`
-    kwrest: Optional[str] = None  # `**kwargs`
-    defaults: dict = field(default_factory=dict)  # {parametre: ifade}
-    body: Node = None
+    params = []
+    rest = None  # `*args`
+    kwrest = None  # `**kwargs`
+    defaults = {}  # {parametre: ifade}
+    body = None
 
 
-@dataclass
 class DictComp(Node):
-    key: Node = None
-    value: Node = None
-    generators: list = field(default_factory=list)
-    cond: Optional[Node] = None
+    key = None
+    value = None
+    generators = []
+    cond = None
 
-@dataclass
+
 class AssertStmt(Node):
-    cond: Node = None
-    message: Optional[Node] = None
+    cond = None
+    message = None
 
-@dataclass
+
 class MultiAssignStmt(Node):
-    targets: list = field(default_factory=list)  # BindPattern / ListPattern / ...
-    value: Node = None
-    kind: str = "assign"  # "let", "var", "assign"
+    targets = []  # BindPattern / ListPattern / ...
+    value = None
+    kind = "assign"  # "let", "var", "assign"
 
-@dataclass
+
 class ImportStmt(Node):
-    module_path: str = ""
-    alias: Optional[str] = None
+    module_path = ""
+    alias = None
 
-@dataclass
+
 class FromImportStmt(Node):
-    module_path: str = ""
-    items: list = field(default_factory=list)  # [(name, alias), ...]
+    module_path = ""
+    items = []  # [(name, alias), ...]
 
-@dataclass
+
 class SuperExpr(Node):
     pass
 
-@dataclass
+
 class LetStmt(Node):
-    name: str = ""
-    value: Node = None
+    name = ""
+    value = None
 
-@dataclass
+
 class VarStmt(Node):
-    name: str = ""
-    value: Node = None
+    name = ""
+    value = None
 
-@dataclass
+
 class AssignStmt(Node):
-    name: str = ""
-    value: Node = None
+    name = ""
+    value = None
 
-@dataclass
+
 class IndexAssignStmt(Node):
-    target: Node = None
-    index: Node = None
-    value: Node = None
+    target = None
+    index = None
+    value = None
 
-@dataclass
+
 class FnDef(Node):
-    name: str = ""
-    params: list = field(default_factory=list)
-    body: list = field(default_factory=list)
-    is_static: bool = False
-    is_classmethod: bool = False
-    rest: Optional[str] = None  # `*args`
-    kwrest: Optional[str] = None  # `**kwargs`
-    defaults: dict = field(default_factory=dict)  # {parametre: ifade}
-    decorators: list = field(default_factory=list)
+    name = ""
+    params = []
+    body = []
+    is_static = False
+    is_classmethod = False
+    rest = None  # `*args`
+    kwrest = None  # `**kwargs`
+    defaults = {}  # {parametre: ifade}
+    decorators = []
 
-@dataclass
+
 class ReturnStmt(Node):
-    value: Optional[Node] = None
+    value = None
 
-@dataclass
+
 class ExprStmt(Node):
-    expr: Node = None
+    expr = None
 
-@dataclass
+
 class IfStmt(Node):
-    cond: Node = None
-    body: list = field(default_factory=list)
-    elifs: list = field(default_factory=list)
-    else_body: Optional[list] = None
+    cond = None
+    body = []
+    elifs = []
+    else_body = None
 
-@dataclass
+
 class WhileStmt(Node):
-    cond: Node = None
-    body: list = field(default_factory=list)
+    cond = None
+    body = []
 
-@dataclass
+
 class WithStmt(Node):
-    expr: Node = None
-    name: Optional[str] = None
-    body: list = field(default_factory=list)
+    expr = None
+    name = None
+    body = []
 
-@dataclass
+
 class ForStmt(Node):
-    var: str = ""
-    vars: list = field(default_factory=list)
-    iterable: Node = None
-    body: list = field(default_factory=list)
+    var = ""
+    vars = []
+    iterable = None
+    body = []
 
-@dataclass
+
 class BreakStmt(Node):
     pass
 
-@dataclass
+
 class ContinueStmt(Node):
     pass
 
-@dataclass
+
 class PassStmt(Node):
     pass
 
-@dataclass
-class Program(Node):
-    stmts: list = field(default_factory=list)
 
-@dataclass
+class Program(Node):
+    stmts = []
+
+
 class WildcardPattern(Node):
     pass
 
-@dataclass
+
 class BindPattern(Node):
-    name: str = ""
+    name = ""
 
-@dataclass
+
 class LiteralPattern(Node):
-    value: Node = None
+    value = None
 
-@dataclass
+
 class ClassPattern(Node):  # case Sinif():
-    name: str = ""
+    name = ""
 
-@dataclass
+
 class RangePattern(Node):
-    start: Any = None
-    stop: Any = None
-    inclusive: bool = False
+    start = None
+    stop = None
+    inclusive = False
 
-@dataclass
+
 class OrPattern(Node):
-    patterns: list = field(default_factory=list)
+    patterns = []
 
-@dataclass
+
 class ListPattern(Node):
-    elements: list = field(default_factory=list)
-    rest_name: Optional[str] = None
+    elements = []
+    rest_name = None
 
-@dataclass
+
 class DictPattern(Node):
-    entries: list = field(default_factory=list)
+    entries = []
 
 
-@dataclass
 class MatchCase(Node):
-    pattern: Node = None
-    guard: Optional[Node] = None
-    body: list = field(default_factory=list)
+    pattern = None
+    guard = None
+    body = []
 
-@dataclass
+
 class MatchStmt(Node):
-    value: Node = None
-    cases: list = field(default_factory=list)
+    value = None
+    cases = []
 
 
-@dataclass
 class ThrowStmt(Node):
-    value: Node = None
+    value = None
 
-@dataclass
+
 class CatchClause(Node):
-    type: Optional[str] = None
-    var: Optional[str] = None
-    body: list = field(default_factory=list)
+    type = None
+    var = None
+    body = []
 
-@dataclass
+
 class TryStmt(Node):
-    try_body: list = field(default_factory=list)
-    catches: list = field(default_factory=list)  # CatchClause
-    finally_body: Optional[list] = None
+    try_body = []
+    catches = []  # CatchClause
+    finally_body = None
 
 
-@dataclass
 class Attr(Node):
-    target: Node = None
-    name: str = ""
+    target = None
+    name = ""
 
 
-@dataclass
 class AttrAssignStmt(Node):
-    target: Node = None
-    name: str = ""
-    value: Node = None
+    target = None
+    name = ""
+    value = None
 
 
-@dataclass
 class PropertyDef(Node):
-    name: str = ""
-    getter: Optional[list] = None
-    setter: Optional[list] = None
-    setter_params: list = field(default_factory=list)
+    name = ""
+    getter = None
+    setter = None
+    setter_params = []
 
-@dataclass
+
 class ClassDef(Node):
-    name: str = ""
-    bases: list = field(default_factory=list)
-    body: list = field(default_factory=list)
-    decorators: list = field(default_factory=list)
+    name = ""
+    bases = []
+    body = []
+    decorators = []
 
 
-@dataclass
 class AugAssignStmt(Node):
-    name: str = ""
-    op: str = ""
-    value: Node = None
+    name = ""
+    op = ""
+    value = None
 
-@dataclass
+
 class AugIndexAssignStmt(Node):
-    target: Node = None
-    index: Node = None
-    op: str = ""
-    value: Node = None
+    target = None
+    index = None
+    op = ""
+    value = None
 
-@dataclass
+
 class AugAttrAssignStmt(Node):
-    target: Node = None
-    name: str = ""
-    op: str = ""
-    value: Node = None
+    target = None
+    name = ""
+    op = ""
+    value = None
 
-@dataclass
+
 class DelStmt(Node):
-    targets: list = field(default_factory=list)
+    targets = []
 
-@dataclass
+
 class TupleLit(Node):
-    elements: list = field(default_factory=list)
+    elements = []
 
-@dataclass
+
 class Slice(Node):
-    start: Optional[Node] = None
-    stop: Optional[Node] = None
-    step: Optional[Node] = None
+    start = None
+    stop = None
+    step = None
 
-@dataclass
+
 class Compare(Node):
-    left: Node = None
-    ops: list = field(default_factory=list)
-    comparators: list = field(default_factory=list)
+    left = None
+    ops = []
+    comparators = []

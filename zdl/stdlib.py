@@ -1,8 +1,6 @@
 """Yerleşik modüller: random, time, os, sys, json; dosya nesnesi ve `open`."""
 
-import json
 import os
-import random
 import sys as _sys
 import time
 
@@ -82,6 +80,7 @@ def _exit(code=0):
 
 
 def _json_parse(text):
+    import json  # json ve random yalnızca kullanılınca yüklenir
     try:
         return json.loads(text)
     except (ValueError, TypeError) as e:
@@ -99,7 +98,15 @@ def _json_value(v):
 
 
 def _json_stringify(value):
+    import json
     return json.dumps(_json_value(value), ensure_ascii=False)
+
+
+def _random(name):
+    def call(*args):
+        import random
+        return getattr(random, name)(*args)
+    return call
 
 
 def _module(name, functions):
@@ -118,7 +125,7 @@ def _os_module():
 
 _SHARED = {
     "open": BuiltinFunction("open", _open),
-    "random": _module("random", {name: getattr(random, name) for name in (
+    "random": _module("random", {name: _random(name) for name in (
         "random", "randint", "randrange", "choice", "uniform", "shuffle", "sample", "seed")}),
     "time": _module("time", {"now": time.time, "time": time.time, "sleep": time.sleep,
                              "perf": time.perf_counter}),

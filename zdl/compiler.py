@@ -8,7 +8,6 @@
 
 import ast as py
 import warnings
-from dataclasses import fields
 
 from . import ast_nodes as ast
 from .errors import ZdlSyntaxError
@@ -65,8 +64,8 @@ def _children(node):
     elif isinstance(node, dict):
         yield from node.values()
     elif isinstance(node, ast.Node):
-        for f in fields(node):
-            yield getattr(node, f.name)
+        for name in node.fields:
+            yield getattr(node, name)
 
 
 def _mentioned(node, inside=False):
@@ -278,6 +277,10 @@ class Compiler:
         if isinstance(found, Var):
             if found.boxed:
                 return self._at(py.Attribute(_name(found.pyname), "v", _LOAD), node, found.name)
+            if found.declared and name not in self.removable:
+                # Kesin tanımlı isim hata veremez. Kendi konumu olmazsa CPython yan yana
+                # yüklemeleri tek komutta birleştirir.
+                return _name(found.pyname)
             return self._at(_name(found.pyname), node)
         if isinstance(found, tuple):
             inner, outer = found
@@ -660,6 +663,12 @@ class Compiler:
 
     def _do_AttrAssignStmt(self, stmt):
         before = []
+        found = self._lookup(stmt.target.name) if isinstance(stmt.target, ast.Ident) else None
+        if isinstance(stmt.target, ast.Ident) and stmt.target.name != "self" and not (
+                isinstance(found, Var) and found.mutable):
+            return [self._at(py.Expr(_call(
+                "set_attr", self._expr(stmt.target), py.Constant(stmt.name),
+                self._expr(stmt.value))), stmt)]
         target = (self._expr(stmt.target) if _is_simple(stmt.value)
                   else self._operand(stmt.target, before))
         return before + [self._at(py.Assign([self._at(
@@ -676,6 +685,9 @@ class Compiler:
 
     def _do_MultiAssignStmt(self, stmt):
         targets, value = stmt.targets, stmt.value
+        if len(targets) == 1 and isinstance(targets[0], ast.BindPattern):
+            store = self._assign if stmt.kind == "assign" else self._declare
+            return store(targets[0].name, stmt, self._expr(value))
         removable = any(n in self.removable for t in targets for n in _pattern_names(t))
         flat = (all(isinstance(t, ast.BindPattern) for t in targets) and len(targets) > 1
                 and not removable)

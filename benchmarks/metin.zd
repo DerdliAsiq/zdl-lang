@@ -1,0 +1,5 @@
+let sayac = {}
+for i in 0..2000000:
+    let k = "k{i % 1000}"
+    sayac[k] = sayac.get(k, 0) + len(k)
+print(len(sayac), sayac["k7"], sum(sayac.values()))
