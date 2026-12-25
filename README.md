@@ -8,7 +8,7 @@
 
 ZeroDay Club için eğitim amaçlı geliştirilmiş, Python'dan esinlenmiş programlama dili.
 
-[![Version](https://img.shields.io/badge/version-0.5.0-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.0-blue.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-yellow.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 [![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)]()
@@ -1679,7 +1679,7 @@ zdl
 ```
 
 ```
-ZDL 0.5.0 — ZeroDay Language
+ZDL 0.6.0 — ZeroDay Language
 Etkileşimli kabuk. Çıkış için .quit veya Ctrl+D
 
 >>> let x = 5
@@ -2110,9 +2110,15 @@ Evet! Bkz. [Katkı](#katkı).
 - ✅ Dosya I/O (`open`)
 - ✅ Daha iyi hata mesajları (kaynak satırı, işaretçi, yakın isim önerisi)
 
-### v0.5.0 (mevcut)
+### v0.6.0 (mevcut)
 
+- ✅ 44 dahili kütüphane (`import regex`, `dates`, `containers`, `paths`, `csv`, `decimals`, `hashing`, `commands`, `web` ...)
+- ✅ `r"..."` ham metin, noktadan sonra anahtar kelime, `__format__` desteği
 - ✅ Python bytecode derleyicisi ve PyPy'li hızlı paket: hız testlerinde Python'dan hızlı
+
+### v0.5.0
+
+- ✅ Python bytecode derleyicisi ve PyPy'li hızlı paket
 
 ### v0.4.0
 
@@ -2127,7 +2133,7 @@ Evet! Bkz. [Katkı](#katkı).
 - ✅ Dil sunucusu (`zdl lsp`) ve VS Code uzantısı
 - ✅ Python gerektirmeyen tek dosyalık paket
 
-### v0.6.0 (plan)
+### Gelecek sürümler (plan)
 
 - ⬜ `async` / `await`
 - ⬜ Generators (`yield`)
@@ -2206,7 +2212,7 @@ MIT Lisansı — detaylar için `LICENSE` dosyasına bakın.
 
 <div align="center">
 
-**ZDL v0.5.0** — ZeroDay Language
+**ZDL v0.6.0** — ZeroDay Language
 
 _"Python kadar okunaklı, biraz daha dürüst, biraz daha güçlü."_
 

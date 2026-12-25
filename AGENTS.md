@@ -11,7 +11,7 @@ Python-inspired educational `.zd` language compiled to Python bytecode. Zero run
 ## Invariants enforced by tests (easy to break silently)
 
 - Every `examples/*.zd` needs an entry in `ExampleFileTests.EXPECTED` in `tests/test_examples.py` (plus `immutable_err.zd` special case); >80 `zdl` code blocks in `README.md` must parse.
-- Version `0.5.0` is hardcoded in `zdl/__init__.py`, `pyproject.toml`, `tests/test_examples.py::DocumentationTests.test_version_and_changelog`, and `## [0.5.0]` in `CHANGELOG.md`. `vscode-extension/package.json` has its own version, unchecked by tests.
+- Current version (`0.6.0`) is hardcoded in `zdl/__init__.py`, `pyproject.toml`, `tests/test_examples.py::DocumentationTests.test_version_and_changelog`, `tests/test_tooling.py`, `README.md`, `SPEC.md`, `vscode-extension/package.json` (+ `package-lock.json`) and `## [0.6.0]` in `CHANGELOG.md`.
 - New keywords/builtins must be added to `vscode-extension/syntaxes/zdl.tmLanguage.json` (`tests/test_vscode_extension.py` diffs against `KEYWORDS` + builtins).
 - Every member of a `zdl/libs/*` library must appear in its README table row under `### İçe Aktarılan Kütüphaneler` (`tests/test_libs.py`; headings are part of the test).
 - A new AST node that binds names or opens a block needs branches in `checker.py` `Analysis._hoist` / `_visit`; `lsp.py` reuses that `Analysis` and keeps the last valid one while source does not parse.

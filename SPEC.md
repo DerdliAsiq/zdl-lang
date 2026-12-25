@@ -1,6 +1,6 @@
 # ZDL Dil Şartnamesi (SPEC.md)
 
-**Sürüm:** 0.5.0 · **Tarih:** 2026-12-25 · **Referans uygulama:** `zdl/` (Python 3.10+)
+**Sürüm:** 0.6.0 · **Tarih:** 2026-12-26 · **Referans uygulama:** `zdl/` (Python 3.10+)
 
 Bu belge ZDL'nin sözdizimini ve çalışma zamanı davranışını yazarak
 tanımlar. Referans: `README.md` (kullanım rehberi), `PLAN.md` (geliştirme

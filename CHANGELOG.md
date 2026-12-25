@@ -4,6 +4,8 @@ ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-26
+
 ### Added
 - `import` ile alınan 44 yerleşik kütüphane: `regex`, `dates`, `containers`, `sequences`, `paths`,
   `csv`, `decimals`, `hashing`, `commands`, `web` ... (tam liste README'de)
