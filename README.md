@@ -1456,7 +1456,7 @@ parantezler kaçırılır: `json.parse('{{"x": 42}}')`.
 ### Dosya Nesnesi (`open`)
 
 `open(path, mode)` bir dosya nesnesi döndürür: `.read()`, `.readline()`,
-`.readlines()`, `.write(s)`, `.close()`. `with` yoktur; `close()` elle çağrılır.
+`.readlines()`, `.write(s)`, `.close()`. `with open(...) as f:` dosyayı kendisi kapatır; `with` kullanmazsan `close()` çağır.
 
 ---
 
