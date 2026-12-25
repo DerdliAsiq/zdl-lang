@@ -50,7 +50,12 @@ class ZdlSyntaxError(ZdlError):
 
 
 class ZdlRuntimeError(ZdlError):
-    def __init__(self, msg, line=None, col=None, source_line=None, hint=None):
+    """`type_name` doluysa veri hatasıdır ve `catch` yakalar; boşsa programlama hatasıdır."""
+
+    def __init__(self, msg, line=None, col=None, source_line=None, hint=None,
+                 type_name=None, message=None):
+        self.type_name = type_name
+        self.message = msg if message is None else message
         self.line = line
         self.col = col
         self.source_line = source_line
@@ -58,6 +63,20 @@ class ZdlRuntimeError(ZdlError):
         loc = f" (line {line}, col {col})" if line else ""
         super().__init__(f"RuntimeError: {msg}{loc}", line, col,
                          source_line, hint)
+
+
+# `catch` ile yakalanabilen Python hataları (alt türler en yakın üst türe eşlenir)
+_CATCHABLE = {"ValueError", "TypeError", "KeyError", "IndexError", "ZeroDivisionError",
+              "OverflowError", "FileNotFoundError", "OSError", "EOFError", "RuntimeError"}
+
+
+def python_error(e, line=None, col=None, hint=None, prefix=""):
+    """Python istisnasını ZdlRuntimeError'a çevirir."""
+    name = None
+    if not isinstance(e, RecursionError):
+        name = next((c.__name__ for c in type(e).__mro__ if c.__name__ in _CATCHABLE), None)
+    return ZdlRuntimeError(f"{prefix}{type(e).__name__}: {e}", line, col, hint=hint,
+                           type_name=name, message=str(e))
 
 
 class ReturnSignal(Exception):
@@ -75,8 +94,9 @@ class ContinueSignal(Exception):
 
 class ZdlThrowable(ZdlError):
     def __init__(self, type_name, message="", line=None, col=None,
-                 source_line=None, hint=None):
+                 source_line=None, hint=None, value=None):
         self.type_name = type_name
+        self.value = value  # fırlatılan ZDL nesnesi
         self.message = message
         self.line = line
         self.col = col

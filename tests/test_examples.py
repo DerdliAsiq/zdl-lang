@@ -55,8 +55,11 @@ class ExampleFileTests(unittest.TestCase):
         "phase22.zd": ["4.0 3.0 120 12\n5.0 10 true\n[2, 3, 5, 7, 11, 13, 17, 19]",
                        "{2: 3, 3: 2, 5: 1} [1, 2, 3, 4, 6, 12] 55\n1 3 10 [15, 15]",
                        "85 87.5 81.25\n5 [[5, 5], [5, 10]]\n[1, 3]\n6.0\n3.0\n1.414214\ndone"],
+        "tahmin.zd": ["Lütfen bir sayı yaz", "1 ile 100 arasında olmalı", "Bildin!"],
         "utils.zd": [],
     }
+
+    INPUT = {"tahmin.zd": "abc\n500\n" + "\n".join(map(str, range(1, 101)))}
 
     def _run_file(self, name):
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
@@ -64,6 +67,7 @@ class ExampleFileTests(unittest.TestCase):
             [sys.executable, os.path.join(ROOT, "main.py"),
              os.path.join(ROOT, "examples", name)],
             capture_output=True, text=True, env=env, cwd=ROOT,
+            input=self.INPUT.get(name, ""),
         )
 
     def test_examples_run_and_match_expected_output(self):
@@ -267,6 +271,97 @@ class ModuleTests(unittest.TestCase):
             self._run("import bin")
 
 
+class V04BasicsTests(unittest.TestCase):
+    CATCH = "try:\n    {}\ncatch {} as e:\n    print('{}', e)\n"
+
+    def test_data_errors_are_catchable(self):
+        for source, kind in (
+            ("int('x')", "ValueError"), ("1 / 0", "ZeroDivisionError"), ("[1][5]", "IndexError"),
+            ("{'a': 1}['b']", "KeyError"), ("open('/yok/a')", "FileNotFoundError"),
+            ("open('/yok/a')", "OSError"), ("'a' + 1", "TypeError"), ("math.sqrt(-1)", "ValueError"),
+            ("json.parse('x')", "ValueError"), ("let [a] = [1, 2]", "ValueError"),
+            ("[x for x in 5]", "TypeError"), ("os.listdir('/yok')", "OSError"),
+            ("assert false, 'm'", "AssertionError"), ("[].pop()", "IndexError"),
+            ("reduce([], fn(a, b): a)", "ValueError"), ("-'a'", "TypeError"),
+        ):
+            with self.subTest(source=source, kind=kind):
+                block = f"try:\n    {source}\ncatch {kind} as e:\n    print('ok')\n"
+                self.assertEqual(run_zdl(block), "ok\n")
+                self.assertEqual(run_zdl(block.replace(kind, "Error")), "ok\n")
+        self.assertEqual(run_zdl(self.CATCH.format("int('x')", "ValueError", "v")),
+                         "v invalid literal for int() with base 10: 'x'\n")
+
+    def test_program_errors_are_not_catchable(self):
+        for source in ("yok", "let x = 1\n    x = 2", "len()", "(fn(a): a)()", "'a'.yok()",
+                       "throw 5", "(fn(f): f(f))(fn(f): f(f))"):
+            with self.subTest(source=source):
+                with self.assertRaises(ZdlRuntimeError):
+                    run_zdl(f"try:\n    {source}\ncatch:\n    print('gizlendi')\n")
+
+    def test_custom_errors_and_catch_order(self):
+        source = (
+            "class A(ValueError):\n    pass\n"
+            "class B(A):\n    fn __init__(self, kod):\n        super().__init__('kod {kod}')\n"
+            "        self.kod = kod\n"
+            "class C(Error):\n    fn __str__(self):\n        return 'ozel'\n"
+            "fn f(e):\n    try:\n        throw e\n"
+            "    catch KeyError:\n        return 'key'\n"
+            "    catch B as x:\n        return [x.kod, x.message]\n"
+            "    catch ValueError as x:\n        return x if isinstance(x, str) else x.message\n"
+            "    catch as x:\n        return str(x)\n"
+            "print(f(B(5)), f(A('a')), f(ValueError('v')), f(C()), f(KeyError()))\n")
+        self.assertEqual(run_zdl(source), "[5, 'kod 5'] a v ozel key\n")
+        with self.assertRaises(ZdlThrowable) as ctx:
+            run_zdl("class A(Error):\n    pass\ntry:\n    throw A('m')\ncatch ValueError:\n    pass")
+        self.assertEqual((str(ctx.exception).split("\n")[0], ctx.exception.line), ("A: m", 4))
+        with self.assertRaises(ZdlSyntaxError):
+            run_zdl("try:\n    pass\ncatch:\n    pass\ncatch ValueError:\n    pass")
+        with self.assertRaisesRegex(ZdlRuntimeError, "not an error class"):
+            run_zdl("let x = 1\ntry:\n    1 / 0\ncatch x:\n    pass")
+
+    def test_error_class_is_shared_between_files(self):
+        with tempfile.TemporaryDirectory() as base:
+            with open(os.path.join(base, "m.zd"), "w") as f:
+                f.write("class Ozel(ValueError):\n    pass\nfn at():\n    throw Ozel('m')\n")
+            self.assertEqual(run_zdl(
+                "import m\ntry:\n    m.at()\ncatch ValueError as e:\n    print(e.message)\n",
+                search_paths=[base]), "m\n")
+
+    def test_types(self):
+        self.assertEqual(run_zdl(
+            "print(type(5), type('a'), type(none), type(true) == bool, type([]) == list)\n"
+            "class A:\n    pass\nclass B(A):\n    pass\n"
+            "print(type(B()), isinstance(B(), A), isinstance(A(), B), isinstance(5, (str, int)))\n"
+            "print(isinstance(true, int), isinstance(1, float))\n"),
+            "<type int> <type str> <type none> true true\n"
+            "<class B> true false true\nfalse false\n")
+
+    def test_new_builtins(self):
+        self.assertEqual(run_zdl(
+            "print(list('ab'), tuple([1]), dict([['a', 1]]), set([2, 1, 2]), list())\n"
+            "print(ord('a'), chr(98), abs(-2), round(2.567, 1), min(2, 1), max([1, 3]), int('ff', 16))\n"),
+            "['a', 'b'] (1,) {'a': 1} {1, 2} []\n97 b 2 2.6 1 3 255\n")
+
+    def test_print_uses_zdl_spelling_inside_containers(self):
+        self.assertEqual(run_zdl("var l = [true, none, {'a': false}]\nl.append(l)\nprint(l)"),
+                         "[true, none, {'a': false}, ...]\n")
+
+    def test_builtin_names_can_be_reused(self):
+        self.assertEqual(run_zdl("let sum = 5\nfn list(x):\n    return x\n"
+                                 "from time import time\nprint(sum, list(1), time() > 0)"),
+                         "5 1 true\n")
+        with self.assertRaisesRegex(ZdlRuntimeError, "immutable 'print'"):
+            run_zdl("print = 5")
+
+    def test_input_eof(self):
+        stdin, sys.stdin = sys.stdin, StringIO("ad\n")
+        try:
+            self.assertEqual(run_zdl("print(input())\ntry:\n    input('? ')\n"
+                                     "catch EOFError:\n    print('bitti')"), "ad\n? bitti\n")
+        finally:
+            sys.stdin = stdin
+
+
 class V03FeatureTests(unittest.TestCase):
     CTX = ("class K:\n    fn __enter__(self):\n        return 5\n"
            "    fn __exit__(self, tip, mesaj):\n        print('exit', tip, mesaj)\n")
@@ -289,7 +384,7 @@ class V03FeatureTests(unittest.TestCase):
         with redirect_stdout(buf), self.assertRaises(ZdlRuntimeError):
             Evaluator().run(Parser(Lexer(self.CTX + "with K():\n    1 / 0").tokenize())
                             .parse_program())
-        self.assertIn("exit RuntimeError", buf.getvalue())
+        self.assertIn("exit ZeroDivisionError division by zero", buf.getvalue())
 
     def test_with_requires_protocol(self):
         self._fails("with 5 as x:\n    print(x)", "no methods")

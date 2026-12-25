@@ -47,7 +47,7 @@ class Analysis:
         self.source = source
         self.filename = filename
         self.lines = source.split("\n")
-        self.builtins = Evaluator().global_env.values
+        self.builtins = Evaluator().builtin_env.values
         self.scopes = []
         self.names = []  # [(satır, sütun, isim, Symbol | None)]; None: yerleşik
         self.errors = []
@@ -255,15 +255,13 @@ class Analysis:
                             [case.guard])
         elif isinstance(node, ast.TryStmt):
             self._block(node.try_body, scope)
-            if node.catch_body:
-                names = []
-                if node.catch_var:
-                    line = node.catch_body[0].line - 1
-                    while line > node.line and "catch" not in self.lines[line - 1]:
-                        line -= 1
-                    names = [(node.catch_var, f"var {node.catch_var}",
-                              *self._find(node.catch_var, line, 1, " as "))]
-                self._block(node.catch_body, scope, names)
+            for clause in node.catches:
+                at = clause.line, clause.col
+                if clause.type:
+                    self._use(clause.type, *self._find(clause.type, *at, "catch"), scope)
+                self._block(clause.body, scope, [
+                    (clause.var, f"var {clause.var}",
+                     *self._find(clause.var, *at, " as "))] if clause.var else [])
             if node.finally_body:
                 self._block(node.finally_body, scope)
         elif isinstance(node, ast.ListComp):

@@ -427,4 +427,4 @@ def install(ev):
             "dot": functions["sumprod"], "cross": _cross}),
         "calculus": _module("math.calculus", _calculus(ev)),
     })
-    ev.global_env.define("math", module, False)
+    ev.builtin_env.define("math", module, False)

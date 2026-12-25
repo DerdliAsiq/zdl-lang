@@ -40,7 +40,7 @@
         },
         {
           "name": "keyword.control.zdl",
-          "match": "\\b(if|elif|else|while|for|match|case|return|break|continue|import|from|as|try|catch|finally|throw|async|await|assert|del|with)\\b"
+          "match": "\\b(if|elif|else|while|for|match|case|return|break|continue|import|from|as|try|catch|finally|throw|async|await|assert|del|with|pass)\\b"
         },
         { "name": "keyword.operator.word.zdl", "match": "\\b(and|or|not|in)\\b" },
         { "name": "storage.type.zdl", "match": "\\b(let|var|fn|class|property)\\b" },
@@ -49,11 +49,11 @@
         { "name": "variable.language.zdl", "match": "\\b(self|cls|super)\\b" },
         {
           "name": "support.function.builtin.zdl",
-          "match": "(?<!\\.)\\b(print|len|str|int|float|bool|map|filter|reduce|range|sum|sorted|reversed|enumerate|zip|any|all|open)\\b(?!\\s*=[^=])"
+          "match": "(?<!\\.)\\b(print|len|str|int|float|bool|map|filter|reduce|range|sum|sorted|reversed|enumerate|zip|any|all|open|input|type|isinstance|list|tuple|dict|set|ord|chr|abs|round|min|max)\\b(?!\\s*=[^=])"
         },
         {
           "name": "support.class.exception.zdl",
-          "match": "\\b(ValueError|TypeError|RuntimeError|KeyError|IndexError|ZeroDivisionError|RangeError|AssertionError)\\b"
+          "match": "\\b(Error|OSError|FileNotFoundError|EOFError|OverflowError|ValueError|TypeError|RuntimeError|KeyError|IndexError|ZeroDivisionError|RangeError|AssertionError)\\b"
         },
         { "name": "punctuation.decorator.zdl", "match": "@" },
         { "name": "constant.numeric.zdl", "match": "\\b\\d+(\\.\\d+)?\\b" },

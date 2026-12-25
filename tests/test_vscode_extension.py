@@ -38,7 +38,7 @@ class VsCodeExtensionTests(unittest.TestCase):
         for rule in rules:
             for group in re.findall(r"\(([A-Za-z|]+)\)", rule["match"]):
                 words.update(group.split("|"))
-        builtins = {name for name, (value, _) in Evaluator().global_env.values.items()
+        builtins = {name for name, (value, _) in Evaluator().builtin_env.values.items()
                     if isinstance(value, (BuiltinFunction, ErrorClass))}
         self.assertEqual((set(KEYWORDS) | builtins) - words, set())
 

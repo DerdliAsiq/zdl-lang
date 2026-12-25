@@ -44,6 +44,7 @@ class TokenType(Enum):
     AWAIT = auto()
     ASSERT = auto()
     WITH = auto()
+    PASS = auto()
     STATIC = auto()
     PROPERTY = auto()
 
@@ -133,6 +134,7 @@ KEYWORDS = {
     "await": TokenType.AWAIT,
     "assert": TokenType.ASSERT,
     "with": TokenType.WITH,
+    "pass": TokenType.PASS,
     "static": TokenType.STATIC,
     "property": TokenType.PROPERTY,
 }

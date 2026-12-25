@@ -5,13 +5,14 @@ import sys
 from . import ast_nodes as ast
 from .errors import (
     ZdlError, ZdlRuntimeError, ReturnSignal, BreakSignal, ContinueSignal, ZdlThrowable,
+    python_error,
 )
 
 
 class Range:
     def __init__(self, start, stop, inclusive=False, step=1):
         if step == 0:
-            raise ZdlRuntimeError("range() step must not be zero")
+            raise ZdlRuntimeError("range() step must not be zero", type_name="ValueError")
         self.start = start
         self.stop = stop
         self.inclusive = inclusive
@@ -26,7 +27,7 @@ class Range:
         try:
             return range(self.start, stop, self.step)
         except (TypeError, ValueError) as e:
-            raise ZdlRuntimeError(f"Invalid range: {e}")
+            raise ZdlRuntimeError(f"Invalid range: {e}", type_name="TypeError")
 
     def __iter__(self):
         return iter(self._py_range())
@@ -53,10 +54,11 @@ class Environment:
         self.values[name] = [value, mutable]
 
     def get(self, name, line=None, col=None, evaluator=None):
-        if name in self.values:
-            return self.values[name][0]
-        if self.parent:
-            return self.parent.get(name, line, col, evaluator)
+        env = self
+        while env is not None:
+            if name in env.values:
+                return env.values[name][0]
+            env = env.parent
         hint = None
         if evaluator is not None:
             suggestion = evaluator._suggest(name, evaluator._all_visible_names(self))
@@ -65,16 +67,16 @@ class Environment:
         raise ZdlRuntimeError(f"'{name}' is not defined", line, col, hint=hint)
 
     def set(self, name, value, line=None, col=None):
-        if name in self.values:
-            if not self.values[name][1]:
-                raise ZdlRuntimeError(
-                    f"Cannot assign to immutable '{name}'", line, col,
-                )
-            self.values[name][0] = value
-            return
-        if self.parent:
-            self.parent.set(name, value, line, col)
-            return
+        env = self
+        while env is not None:
+            if name in env.values:
+                if not env.values[name][1]:
+                    raise ZdlRuntimeError(
+                        f"Cannot assign to immutable '{name}'", line, col,
+                    )
+                env.values[name][0] = value
+                return
+            env = env.parent
         raise ZdlRuntimeError(f"'{name}' is not defined", line, col)
 
     def delete(self, name, line=None, col=None):
@@ -110,12 +112,27 @@ class Function:
 
 
 class BuiltinFunction:
+    is_static = is_classmethod = False
+
     def __init__(self, name, fn):
         self.name = name
         self.fn = fn
 
     def __repr__(self):
         return f"<builtin {self.name}>"
+
+
+class BuiltinType(BuiltinFunction):
+    """`int`, `list` gibi: çağrılınca dönüştürür; `type()` ve `isinstance()` için türdür."""
+
+    def __eq__(self, other):
+        return isinstance(other, BuiltinType) and other.name == self.name
+
+    def __hash__(self):
+        return hash(self.name)
+
+    def __repr__(self):
+        return f"<type {self.name}>"
 
 
 class BoundMethod:
@@ -135,14 +152,6 @@ class BoundClassMethod:
 
     def __repr__(self):
         return f"<classmethod {self.fn.name}>"
-
-
-class ErrorClass:
-    def __init__(self, name):
-        self.name = name
-
-    def __repr__(self):
-        return f"<error class {self.name}>"
 
 
 def _c3_mro(cls, bases):
@@ -193,6 +202,8 @@ class Class:
                 self.class_attrs[stmt.name] = (value, isinstance(stmt, ast.VarStmt))
             elif isinstance(stmt, ast.PropertyDef):
                 self.properties[stmt.name] = stmt
+            elif isinstance(stmt, ast.PassStmt):
+                pass
             else:
                 raise ZdlRuntimeError(
                     f"Only methods, properties and let/var allowed in class body, "
@@ -229,6 +240,110 @@ class Instance:
 
     def __repr__(self):
         return f"<{self.cls.name} object>"
+
+
+class ErrorClass(Class):
+    """Yerleşik hata sınıfı. Kullanıcı sınıfları bundan türeyebilir."""
+
+    def __init__(self, name, *bases):
+        super().__init__(name, list(bases), [], None, None)
+
+    def __repr__(self):
+        return f"<error class {self.name}>"
+
+
+def _error_init(args):
+    instance, *rest = args
+    if len(rest) > 1:
+        raise ZdlRuntimeError(
+            f"{instance.cls.name}() takes at most 1 argument, got {len(rest)}")
+    instance.attrs["message"] = to_string(rest[0]) if rest else ""
+
+
+def _error_classes():
+    root = ErrorClass("Error")
+    root.methods["__init__"] = BuiltinFunction("__init__", _error_init)
+    classes = {"Error": root}
+    for name in ("ValueError", "TypeError", "RuntimeError", "KeyError", "IndexError",
+                 "ZeroDivisionError", "OverflowError", "RangeError", "AssertionError",
+                 "OSError", "EOFError"):
+        classes[name] = ErrorClass(name, root)
+    classes["FileNotFoundError"] = ErrorClass("FileNotFoundError", classes["OSError"])
+    return classes
+
+
+# Tek kopya: bir modülün fırlattığı ValueError, başka dosyada da aynı sınıftır
+ERROR_CLASSES = _error_classes()
+
+
+def _throwable(instance, line, col):
+    if instance.cls.lookup_method("__str__") is not None:
+        message = to_string(instance)
+    else:
+        message = to_string(instance.attrs.get("message", ""))
+    return ZdlThrowable(instance.cls.name, message, line, col, value=instance)
+
+
+def to_string(v):
+    """`print` ve `str()` çıktısı."""
+    if isinstance(v, str):
+        return v
+    if isinstance(v, Instance):
+        method = v.cls.lookup_method("__str__")
+        if method is not None and not method.is_static and not method.is_classmethod:
+            result = v.cls.evaluator._call_function(method, [v])
+            if isinstance(result, str):
+                return result
+        if ERROR_CLASSES["Error"] in v.cls.mro:
+            message = to_string(v.attrs.get("message", ""))
+            return f"{v.cls.name}: {message}" if message else v.cls.name
+    try:
+        return _literal(v, ())
+    except ValueError as e:  # Python'un int basamak sınırı
+        raise python_error(e)
+
+
+def _literal(v, parents):
+    """Değerin ZDL yazımı: listenin içinde de `true`, `none`."""
+    if v is None:
+        return "none"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, str):
+        return repr(v)
+    if not isinstance(v, (list, tuple, dict, set)):
+        return str(v)
+    if id(v) in parents:
+        return "..."  # kendini içeren liste
+    parents += (id(v),)
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{_literal(k, parents)}: {_literal(x, parents)}"
+                               for k, x in v.items()) + "}"
+    if isinstance(v, set):
+        if not v:
+            return "set()"
+        try:
+            v = sorted(v)  # çıktı her çalıştırmada aynı olsun
+        except TypeError:
+            pass
+        return "{" + ", ".join(_literal(x, parents) for x in v) + "}"
+    text = ", ".join(_literal(x, parents) for x in v)
+    if isinstance(v, list):
+        return f"[{text}]"
+    return f"({text},)" if len(v) == 1 else f"({text})"
+
+
+_TYPE_NAMES = (
+    ("none", type(None)), ("bool", bool), ("int", int), ("float", float), ("str", str),
+    ("list", list), ("tuple", tuple), ("dict", dict), ("set", set), ("range", Range),
+    ("class", (Class, BuiltinType)),
+    ("function", (Function, BuiltinFunction, BoundMethod, BoundClassMethod)),
+)
+
+
+def type_name(v):
+    return next((name for name, cls in _TYPE_NAMES if isinstance(v, cls)),
+                type(v).__name__.replace("Zdl", "").lower())
 
 
 class Super:
@@ -301,11 +416,7 @@ class ModuleLoader:
             )
             module_eval.run(program)
             module = Module(name)
-            builtin_keys = set(Evaluator().global_env.values)
-            module.attrs = {
-                k: v[0] for k, v in module_eval.global_env.values.items()
-                if k not in builtin_keys
-            }
+            module.attrs = {k: v[0] for k, v in module_eval.global_env.values.items()}
             self.cache[path] = module
             return module
         finally:
@@ -491,7 +602,8 @@ DICT_METHODS = {
 class Evaluator:
     def __init__(self, source=None, filename="<input>", module_loader=None,
                  search_paths=None, argv=None):
-        self.global_env = Environment()
+        self.builtin_env = Environment()  # ayrı kapsam: kullanıcı aynı adı tanımlayabilir
+        self.global_env = Environment(parent=self.builtin_env)
         self.source = source
         self.filename = filename
         default_paths = ["."]
@@ -504,13 +616,22 @@ class Evaluator:
         self._install_builtins()
 
     def _install_builtins(self):
-        b = self.global_env
+        b = self.builtin_env
         b.define("print", BuiltinFunction("print", self._builtin_print), False)
         b.define("len", BuiltinFunction("len", self._builtin_len), False)
-        b.define("str", BuiltinFunction("str", self._builtin_str), False)
-        b.define("int", BuiltinFunction("int", self._builtin_int), False)
-        b.define("float", BuiltinFunction("float", self._builtin_float), False)
-        b.define("bool", BuiltinFunction("bool", self._builtin_bool), False)
+        for name, fn in (
+            ("str", self._builtin_str), ("int", self._builtin_int),
+            ("float", self._builtin_float), ("bool", self._builtin_bool),
+            ("list", lambda args: list(*args)), ("tuple", lambda args: tuple(*args)),
+            ("dict", lambda args: dict(*args)), ("set", lambda args: set(*args)),
+        ):
+            b.define(name, BuiltinType(name, fn), False)
+        for name, fn in (("ord", ord), ("chr", chr), ("abs", abs), ("round", round),
+                         ("min", min), ("max", max)):
+            b.define(name, BuiltinFunction(name, lambda args, fn=fn: fn(*args)), False)
+        b.define("input", BuiltinFunction("input", self._builtin_input), False)
+        b.define("type", BuiltinFunction("type", self._builtin_type), False)
+        b.define("isinstance", BuiltinFunction("isinstance", self._builtin_isinstance), False)
         b.define("map", BuiltinFunction("map", self._builtin_map), False)
         b.define("filter", BuiltinFunction("filter", self._builtin_filter), False)
         b.define("reduce", BuiltinFunction("reduce", self._builtin_reduce), False)
@@ -522,10 +643,8 @@ class Evaluator:
         b.define("zip", BuiltinFunction("zip", self._builtin_zip), False)
         b.define("any", BuiltinFunction("any", self._builtin_any), False)
         b.define("all", BuiltinFunction("all", self._builtin_all), False)
-        for err_name in ("ValueError", "TypeError", "RuntimeError",
-                         "KeyError", "IndexError", "ZeroDivisionError",
-                         "RangeError", "AssertionError"):
-            b.define(err_name, ErrorClass(err_name), False)
+        for name, cls in ERROR_CLASSES.items():
+            b.define(name, cls, False)
         self._install_modules()
         from . import mathlib, stdlib
         mathlib.install(self)
@@ -533,6 +652,35 @@ class Evaluator:
 
     def _builtin_print(self, args):
         print(*(self._to_string(a) for a in args)); return None
+
+    def _builtin_input(self, args):
+        if len(args) > 1:
+            raise ZdlRuntimeError("input() takes 0 or 1 argument")
+        return input(*map(to_string, args))
+
+    def _builtin_type(self, args):
+        if len(args) != 1:
+            raise ZdlRuntimeError("type() takes 1 argument")
+        if isinstance(args[0], Instance):
+            return args[0].cls
+        name = type_name(args[0])
+        known = self.builtin_env.values.get(name, [None])[0]
+        return known if isinstance(known, BuiltinType) else BuiltinType(name, self._no_constructor)
+
+    def _no_constructor(self, args):
+        raise ZdlRuntimeError("this type cannot be created by calling it")
+
+    def _builtin_isinstance(self, args):
+        if len(args) != 2:
+            raise ZdlRuntimeError("isinstance() takes 2 arguments")
+        value, expected = args
+        if isinstance(expected, (list, tuple)):
+            return any(self._builtin_isinstance([value, t]) for t in expected)
+        if isinstance(expected, Class):
+            return isinstance(value, Instance) and expected in value.cls.mro
+        if isinstance(expected, BuiltinType):
+            return type_name(value) == expected.name
+        raise ZdlRuntimeError("isinstance() needs a type or class", type_name="TypeError")
 
     def _builtin_len(self, args):
         if len(args) != 1:
@@ -545,9 +693,9 @@ class Evaluator:
         return self._to_string(args[0])
 
     def _builtin_int(self, args):
-        if len(args) != 1:
-            raise ZdlRuntimeError("int() takes 1 argument")
-        return int(args[0])
+        if not 1 <= len(args) <= 2:
+            raise ZdlRuntimeError("int() takes 1 or 2 arguments")
+        return int(*args)
 
     def _builtin_float(self, args):
         if len(args) != 1:
@@ -565,7 +713,7 @@ class Evaluator:
         try:
             return sum(args[0])
         except TypeError:
-            raise ZdlRuntimeError("sum() needs an iterable of numbers")
+            raise ZdlRuntimeError("sum() needs an iterable of numbers", type_name="TypeError")
 
     def _builtin_sorted(self, args):
         if len(args) != 1:
@@ -601,7 +749,7 @@ class Evaluator:
         import random as _random
         import time as _time
 
-        b = self.global_env
+        b = self.builtin_env
 
         r = Module("random")
         r.attrs["random"] = BuiltinFunction("random", lambda a: _random.random())
@@ -635,7 +783,7 @@ class Evaluator:
         try:
             return iter(iterable)
         except TypeError:
-            raise ZdlRuntimeError(f"{name}() needs an iterable")
+            raise ZdlRuntimeError(f"{name}() needs an iterable", type_name="TypeError")
 
     def _builtin_map(self, args):
         if len(args) != 2:
@@ -685,7 +833,7 @@ class Evaluator:
             acc = init
         else:
             if not items:
-                raise ZdlRuntimeError("reduce() of empty list without initial value")
+                raise ZdlRuntimeError("reduce() of empty list without initial value", type_name="ValueError")
             acc = items[0]
             items = items[1:]
         for item in items:
@@ -715,7 +863,7 @@ class Evaluator:
             except ZdlError:
                 raise
             except Exception as e:
-                raise ZdlRuntimeError(f"{type(e).__name__}: {e}", line, col)
+                raise python_error(e, line, col)
         if isinstance(fn, Function):
             if fn.evaluator is not self:
                 # Hatalar fonksiyonun tanımlandığı dosyayı göstersin
@@ -792,7 +940,7 @@ class Evaluator:
         if isinstance(target, Module):
             if name in target.attrs:
                 fn = target.attrs[name]
-                if self._is_callable(fn) or isinstance(fn, (Class, ErrorClass)):
+                if self._is_callable(fn) or isinstance(fn, Class):
                     return self._call_value(fn, args, line, col)
                 raise ZdlRuntimeError(
                     f"'{target.name}.{name}' is not callable", line, col,
@@ -834,14 +982,14 @@ class Evaluator:
             except ZdlRuntimeError:
                 raise
             except Exception as e:
-                raise ZdlRuntimeError(f"{type(e).__name__}: {e}", line, col)
+                raise python_error(e, line, col)
         fn = self._lookup_method(target, name, line, col)
         try:
             return fn(target, args)
         except ZdlRuntimeError:
             raise
         except Exception as e:
-            raise ZdlRuntimeError(f"{type(e).__name__}: {e}", line, col)
+            raise python_error(e, line, col)
 
     def run(self, program):
         try:
@@ -904,8 +1052,11 @@ class Evaluator:
             if not self._truthy(self.eval_expr(stmt.cond, env)):
                 msg = (self._to_string(self.eval_expr(stmt.message, env))
                        if stmt.message is not None else "assertion failed")
-                raise ZdlThrowable("AssertionError", msg,
-                                   stmt.line, stmt.col)
+                error = Instance(ERROR_CLASSES["AssertionError"])
+                error.attrs["message"] = msg
+                raise _throwable(error, stmt.line, stmt.col)
+        elif isinstance(stmt, ast.PassStmt):
+            pass
         elif isinstance(stmt, ast.MultiAssignStmt):
             self._exec_multi_assign(stmt, env)
         elif isinstance(stmt, (ast.ImportStmt, ast.FromImportStmt)):
@@ -926,8 +1077,7 @@ class Evaluator:
             try:
                 target[index] = value
             except (TypeError, IndexError, KeyError, ValueError) as e:
-                raise ZdlRuntimeError(
-                    f"{type(e).__name__}: {e}", stmt.line, stmt.col,
+                raise python_error(e, stmt.line, stmt.col,
                 )
         elif isinstance(stmt, ast.FnDef):
             fn = Function(stmt.name, stmt.params, stmt.body, env, self, rest=stmt.rest)
@@ -955,12 +1105,12 @@ class Evaluator:
             self._exec_match(stmt, env)
         elif isinstance(stmt, ast.ThrowStmt):
             val = self.eval_expr(stmt.value, env)
-            if not isinstance(val, ZdlThrowable):
+            if not (isinstance(val, Instance) and ERROR_CLASSES["Error"] in val.cls.mro):
                 raise ZdlRuntimeError(
-                    f"throw expects an error value, got {type(val).__name__}",
+                    f"throw expects an error value, got {type_name(val)}",
                     stmt.line, stmt.col,
                 )
-            raise val
+            raise _throwable(val, stmt.line, stmt.col)
         elif isinstance(stmt, ast.TryStmt):
             self._exec_try(stmt, env)
         elif isinstance(stmt, ast.ClassDef):
@@ -980,15 +1130,13 @@ class Evaluator:
             try:
                 current = target[index]
             except (TypeError, IndexError, KeyError, ValueError) as e:
-                raise ZdlRuntimeError(f"{type(e).__name__}: {e}",
-                                      stmt.line, stmt.col)
+                raise python_error(e, stmt.line, stmt.col)
             new_val = self._apply_binop(stmt.op[:-1], current, val,
                                         stmt.line, stmt.col)
             try:
                 target[index] = new_val
             except (TypeError, IndexError, KeyError, ValueError) as e:
-                raise ZdlRuntimeError(f"{type(e).__name__}: {e}",
-                                      stmt.line, stmt.col)
+                raise python_error(e, stmt.line, stmt.col)
         elif isinstance(stmt, ast.AugAttrAssignStmt):
             target = self.eval_expr(stmt.target, env)
             if not isinstance(target, Instance):
@@ -1033,22 +1181,19 @@ class Evaluator:
             if sub is None:
                 raise ZdlRuntimeError(
                     f"Cannot unpack '{self._to_string(value)}'",
-                    stmt.line, stmt.col,
-                )
+                    stmt.line, stmt.col, type_name="ValueError")
             bindings.update(sub)
         else:
             if not isinstance(value, (list, tuple)) or len(value) != len(targets):
                 raise ZdlRuntimeError(
                     f"Cannot unpack {len(targets)} values from "
-                    f"'{self._to_string(value)}'", stmt.line, stmt.col,
-                )
+                    f"'{self._to_string(value)}'", stmt.line, stmt.col, type_name="ValueError")
             for pat, item in zip(targets, value):
                 sub = self._match_pattern(pat, item, env)
                 if sub is None:
                     raise ZdlRuntimeError(
                         f"Cannot unpack '{self._to_string(value)}'",
-                        stmt.line, stmt.col,
-                    )
+                        stmt.line, stmt.col, type_name="ValueError")
                 bindings.update(sub)
         for name, val in bindings.items():
             if stmt.kind in ("let", "var"):
@@ -1061,7 +1206,7 @@ class Evaluator:
         root, *rest = path.split(".")
         if root not in BUILTIN_MODULES:
             return None
-        module = self.global_env.values[root][0]
+        module = self.builtin_env.values[root][0]
         for part in rest:
             module = module.attrs.get(part) if isinstance(module, Module) else None
         return module if isinstance(module, Module) else None
@@ -1077,7 +1222,7 @@ class Evaluator:
             builtin = self._builtin_module(stmt.module_path)
         if builtin is not None and isinstance(stmt, ast.ImportStmt) and not stmt.alias:
             root = stmt.module_path.split(".")[0]
-            self._bind_module(root, self.global_env.values[root][0], env)
+            self._bind_module(root, self.builtin_env.values[root][0], env)
             return
         if isinstance(stmt, ast.ImportStmt) and not stmt.alias and "." in stmt.module_path:
             module = self.module_loader.load_package(stmt.module_path,
@@ -1123,8 +1268,7 @@ class Evaluator:
             iterator = iter(iterable)
         except TypeError:
             raise ZdlRuntimeError(
-                f"'{iterable}' is not iterable", stmt.line, stmt.col,
-            )
+                f"'{iterable}' is not iterable", stmt.line, stmt.col, type_name="TypeError")
         names = stmt.vars or [stmt.var]
         for item in iterator:
             iter_env = Environment(parent=env)
@@ -1132,8 +1276,7 @@ class Evaluator:
                 if not isinstance(item, (list, tuple)) or len(item) != len(names):
                     raise ZdlRuntimeError(
                         f"Cannot unpack {len(names)} values from '{self._to_string(item)}'",
-                        stmt.line, stmt.col,
-                    )
+                        stmt.line, stmt.col, type_name="ValueError")
                 for name, value in zip(names, item):
                     iter_env.define(name, value, mutable=True)
             else:
@@ -1227,19 +1370,39 @@ class Evaluator:
         try:
             try:
                 self.exec_block(stmt.try_body, Environment(parent=env))
-            except ZdlThrowable as e:
-                if stmt.catch_body is not None and (
-                    stmt.catch_type is None or stmt.catch_type == e.type_name
-                ):
-                    catch_env = Environment(parent=env)
-                    if stmt.catch_var:
-                        catch_env.define(stmt.catch_var, e.message, mutable=True)
-                    self.exec_block(stmt.catch_body, catch_env)
-                else:
+            except ZdlError as e:
+                clause = self._matching_catch(stmt.catches, e, env)
+                if clause is None:
                     raise
+                catch_env = Environment(parent=env)
+                if clause.var:
+                    # Yerleşik hatada mesaj metni, kullanıcının hata sınıfında nesne
+                    value = getattr(e, "value", None)
+                    if value is None or isinstance(value.cls, ErrorClass):
+                        value = e.message
+                    catch_env.define(clause.var, value, mutable=True)
+                self.exec_block(clause.body, catch_env)
         finally:
             if stmt.finally_body is not None:
                 self.exec_block(stmt.finally_body, Environment(parent=env))
+
+    def _matching_catch(self, catches, error, env):
+        if isinstance(error, ZdlThrowable):
+            cls = error.value.cls
+        else:  # programlama ve sözdizimi hatalarında tür yoktur; yakalanmazlar
+            cls = ERROR_CLASSES.get(getattr(error, "type_name", None))
+        if cls is None:
+            return None
+        for clause in catches:
+            if clause.type is None:
+                return clause
+            expected = env.get(clause.type, clause.line, clause.col, self)
+            if not isinstance(expected, Class):
+                raise ZdlRuntimeError(f"'{clause.type}' is not an error class",
+                                      clause.line, clause.col)
+            if expected in cls.mro:
+                return clause
+        return None
 
     def _exec_with(self, stmt, env):
         ctx = self.eval_expr(stmt.expr, env)
@@ -1256,8 +1419,8 @@ class Evaluator:
         except ZdlThrowable as e:
             error = [e.type_name, e.message]
             raise
-        except ZdlError as e:
-            error = ["RuntimeError", e.msg]
+        except ZdlRuntimeError as e:
+            error = [e.type_name or "RuntimeError", e.message]
             raise
         finally:
             self._invoke_method(ctx, "__exit__", error, stmt.line, stmt.col)
@@ -1347,8 +1510,7 @@ class Evaluator:
             try:
                 del target[index]
             except (TypeError, IndexError, KeyError, ValueError) as e:
-                raise ZdlRuntimeError(f"{type(e).__name__}: {e}",
-                                      target_expr.line, target_expr.col)
+                raise python_error(e, target_expr.line, target_expr.col)
             return
         if isinstance(target_expr, ast.Attr):
             target = self.eval_expr(target_expr.target, env)
@@ -1463,8 +1625,7 @@ class Evaluator:
             try:
                 return target[index]
             except (IndexError, KeyError, TypeError, ValueError) as e:
-                raise ZdlRuntimeError(
-                    f"{type(e).__name__}: {e}", expr.line, expr.col,
+                raise python_error(e, expr.line, expr.col,
                 )
         if isinstance(expr, ast.Attr):
             target = self.eval_expr(expr.target, env)
@@ -1525,7 +1686,7 @@ class Evaluator:
         try:
             hash(key)
         except TypeError as e:
-            raise ZdlRuntimeError(f"TypeError: {e}", node.line, node.col)
+            raise python_error(e, node.line, node.col)
 
     def _comp_environments(self, generators, cond, env, line, col):
         def recurse(idx, cur_env):
@@ -1539,16 +1700,14 @@ class Evaluator:
                 iterator = iter(iterable)
             except TypeError:
                 raise ZdlRuntimeError(
-                    f"'{iterable}' is not iterable", line, col,
-                )
+                    f"'{iterable}' is not iterable", line, col, type_name="TypeError")
             for item in iterator:
                 next_env = Environment(parent=cur_env)
                 if isinstance(var, list):
                     if not isinstance(item, (list, tuple)) or len(item) != len(var):
                         raise ZdlRuntimeError(
                             f"Cannot unpack {len(var)} values from "
-                            f"'{self._to_string(item)}'", line, col,
-                        )
+                            f"'{self._to_string(item)}'", line, col, type_name="ValueError")
                     for name, val in zip(var, item):
                         next_env.define(name, val, mutable=True)
                 else:
@@ -1560,23 +1719,7 @@ class Evaluator:
     def _truthy(self, v):
         return bool(v)
 
-    def _to_string(self, v):
-        if v is None:
-            return "none"
-        if isinstance(v, bool):
-            return "true" if v else "false"
-        if isinstance(v, Module):
-            return f"<module {v.name}>"
-        if isinstance(v, Instance):
-            method = v.cls.lookup_method("__str__")
-            if method is not None and not method.is_static and not method.is_classmethod:
-                result = self._call_function(method, [v])
-                if isinstance(result, str):
-                    return result
-        try:
-            return str(v)
-        except ValueError as e:  # Python'un int basamak sınırı
-            raise ZdlRuntimeError(f"ValueError: {e}")
+    _to_string = staticmethod(to_string)
 
     def _process_escapes(self, s):
         result = []
@@ -1650,8 +1793,7 @@ class Evaluator:
                         f"try converting with str(), int() or float()")
             elif isinstance(e, ZeroDivisionError):
                 hint = "division by zero is not allowed"
-            raise ZdlRuntimeError(
-                f"{type(e).__name__}: {e}", line, col, hint=hint,
+            raise python_error(e, line, col, hint=hint,
             )
         raise ZdlRuntimeError(f"Unknown operator: {op}", line, col)
 
@@ -1663,7 +1805,7 @@ class Evaluator:
             if expr.op == "+":
                 return +v
         except TypeError as e:
-            raise ZdlRuntimeError(f"TypeError: {e}", expr.line, expr.col)
+            raise python_error(e, expr.line, expr.col)
         if expr.op == "not":
             return not self._truthy(v)
         raise ZdlRuntimeError(f"Unknown unary operator: {expr.op}")
@@ -1677,7 +1819,7 @@ class Evaluator:
                     args.extend(value)
                 except TypeError:
                     raise ZdlRuntimeError(f"'{self._to_string(value)}' is not iterable",
-                                          node.line, node.col)
+                                          node.line, node.col, type_name="TypeError")
             else:
                 args.append(self.eval_expr(node, env))
         return args
@@ -1689,19 +1831,7 @@ class Evaluator:
             except ZdlError:
                 raise
             except Exception as e:
-                raise ZdlRuntimeError(f"{type(e).__name__}: {e}",
-                                       line, col)
-        if isinstance(callee, ErrorClass):
-            if len(args) == 0:
-                message = ""
-            elif len(args) == 1:
-                message = self._to_string(args[0])
-            else:
-                raise ZdlRuntimeError(
-                    f"{callee.name}() takes at most 1 argument",
-                    line, col,
-                )
-            return ZdlThrowable(callee.name, message)
+                raise python_error(e, line, col)
         if isinstance(callee, (BoundMethod, BoundClassMethod)):
             return self._call_function(callee, args, line, col)
         if isinstance(callee, Class):

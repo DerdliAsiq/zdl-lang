@@ -100,6 +100,9 @@ class Parser:
         if tok.type == TokenType.CONTINUE:
             self.advance()
             return ast.ContinueStmt(line=tok.line, col=tok.col)
+        if tok.type == TokenType.PASS:
+            self.advance()
+            return ast.PassStmt(line=tok.line, col=tok.col)
         if tok.type == TokenType.MATCH:
             return self.parse_match()
         if tok.type == TokenType.TRY:
@@ -1004,20 +1007,18 @@ class Parser:
         self.expect(TokenType.COLON)
         try_body = self.parse_block()
 
-        catch_type = None
-        catch_var = None
-        catch_body = None
-        if self.check(TokenType.CATCH):
-            self.advance()
-            if self.check(TokenType.COLON):
-                self.advance()
-            else:
-                catch_type = self.expect(TokenType.IDENT).value
-                if self.check(TokenType.AS):
-                    self.advance()
-                    catch_var = self.expect(TokenType.IDENT).value
-                self.expect(TokenType.COLON)
-            catch_body = self.parse_block()
+        catches = []
+        while self.check(TokenType.CATCH):
+            catch_tok = self.advance()
+            if catches and catches[-1].type is None:
+                raise ZdlSyntaxError("'catch' without a type must be last",
+                                     catch_tok.line, catch_tok.col)
+            name = self.match(TokenType.IDENT)
+            var = self.expect(TokenType.IDENT) if self.match(TokenType.AS) else None
+            self.expect(TokenType.COLON)
+            catches.append(ast.CatchClause(
+                type=name and name.value, var=var and var.value, body=self.parse_block(),
+                line=catch_tok.line, col=catch_tok.col))
 
         finally_body = None
         if self.check(TokenType.FINALLY):
@@ -1025,12 +1026,11 @@ class Parser:
             self.expect(TokenType.COLON)
             finally_body = self.parse_block()
 
-        if catch_body is None and finally_body is None:
+        if not catches and finally_body is None:
             raise ZdlSyntaxError(
                 "try requires catch or finally", tok.line, tok.col,
             )
-        return ast.TryStmt(try_body=try_body, catch_type=catch_type,
-                           catch_var=catch_var, catch_body=catch_body,
+        return ast.TryStmt(try_body=try_body, catches=catches,
                            finally_body=finally_body,
                            line=tok.line, col=tok.col)
 

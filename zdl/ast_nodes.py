@@ -201,6 +201,10 @@ class ContinueStmt(Node):
     pass
 
 @dataclass
+class PassStmt(Node):
+    pass
+
+@dataclass
 class Program(Node):
     stmts: list = field(default_factory=list)
 
@@ -253,11 +257,15 @@ class ThrowStmt(Node):
     value: Node = None
 
 @dataclass
+class CatchClause(Node):
+    type: Optional[str] = None
+    var: Optional[str] = None
+    body: list = field(default_factory=list)
+
+@dataclass
 class TryStmt(Node):
     try_body: list = field(default_factory=list)
-    catch_type: Optional[str] = None
-    catch_var: Optional[str] = None
-    catch_body: Optional[list] = None
+    catches: list = field(default_factory=list)  # CatchClause
     finally_body: Optional[list] = None
 
 

@@ -4,7 +4,8 @@ import json
 import os
 import sys as _sys
 
-from .evaluator import BuiltinFunction, Module, ZdlRuntimeError
+from .errors import ZdlRuntimeError, python_error
+from .evaluator import BuiltinFunction, Module
 
 
 class ZdlFile:
@@ -24,7 +25,7 @@ class ZdlFile:
 
     def _check_open(self, name):
         if self.handle.closed:
-            raise ZdlRuntimeError(f"cannot call '{name}()' on closed file")
+            raise ZdlRuntimeError(f"cannot call '{name}()' on closed file", type_name="ValueError")
 
     def _read(self, args, line=None, col=None):
         self._check_open("read")
@@ -81,7 +82,7 @@ def _wrap(fn, name):
         except ZdlRuntimeError:
             raise
         except (OSError, ValueError, TypeError, KeyError, IndexError) as e:
-            raise ZdlRuntimeError(f"{name}(): {type(e).__name__}: {e}")
+            raise python_error(e, prefix=f"{name}(): ")
     return BuiltinFunction(name, call)
 
 
@@ -99,13 +100,13 @@ def _builtin_open(ev, args, line=None, col=None):
         else:
             handle = open(path, mode, encoding="utf-8")
     except OSError as e:
-        raise ZdlRuntimeError(f"open(): {type(e).__name__}: {e}", line, col)
+        raise python_error(e, line, col, prefix="open(): ")
     return ZdlFile(handle)
 
 
 def install(ev):
     """v0.2.0 builtin'lerini ve modüllerini evaluator'a kurar."""
-    b = ev.global_env
+    b = ev.builtin_env
 
     def builtin(name, fn):
         b.define(name, BuiltinFunction(name, lambda a, _fn=fn: _fn(a)), False)
@@ -160,7 +161,7 @@ def _json_parse(args):
     try:
         return json.loads(args[0])
     except (ValueError, TypeError) as e:
-        raise ZdlRuntimeError(f"json.parse(): {type(e).__name__}: {e}")
+        raise python_error(e, prefix="json.parse(): ")
 
 
 def _json_stringify(args, ev):
@@ -170,7 +171,7 @@ def _json_stringify(args, ev):
     def convert(v):
         if v is None or isinstance(v, (bool, int, float, str)):
             return v
-        if isinstance(v, (list, tuple)):
+        if isinstance(v, (list, tuple, set)):
             return [convert(x) for x in v]
         if isinstance(v, dict):
             return {ev._to_string(k): convert(val) for k, val in v.items()}
@@ -179,4 +180,4 @@ def _json_stringify(args, ev):
     try:
         return json.dumps(convert(args[0]), ensure_ascii=False)
     except (TypeError, ValueError) as e:
-        raise ZdlRuntimeError(f"json.stringify(): {type(e).__name__}: {e}")
+        raise python_error(e, prefix="json.stringify(): ")

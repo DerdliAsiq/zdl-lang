@@ -66,6 +66,9 @@ def run_source(source, filename="<input>", argv=None, search_paths=None):
     except ZdlError as e:
         _report(e, filename, source)
         sys.exit(1)
+    except KeyboardInterrupt:
+        print(file=sys.stderr)
+        sys.exit(130)
 
 
 def _read_file(path):
@@ -183,8 +186,8 @@ def _cmd_test(args):
 
 def main():
     if os.name == "nt":
-        # Yönlendirilmiş çıktı yerel kod sayfasını kullanır ve ş, ğ gibi harflerde çöker
-        for stream in (sys.stdout, sys.stderr):
+        # Yönlendirilmiş girdi/çıktı yerel kod sayfasını kullanır ve ş, ğ gibi harflerde çöker
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
             if not stream.isatty():
                 stream.reconfigure(encoding="utf-8")
     args = sys.argv[1:]

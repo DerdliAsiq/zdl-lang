@@ -1,0 +1,26 @@
+# Sayı tahmin oyunu: input(), hata yakalama ve kendi hata sınıfı (v0.4.0)
+
+class AralikHatasi(ValueError):
+    pass
+
+fn sayi_sor(soru):
+    while true:
+        try:
+            let sayi = int(input(soru))
+            if sayi < 1 or sayi > 100:
+                throw AralikHatasi("1 ile 100 arasında olmalı")
+            return sayi
+        catch AralikHatasi as e:
+            print(e.message)
+        catch ValueError:
+            print("Lütfen bir sayı yaz")
+
+let gizli = random.randint(1, 100)
+var deneme = 0
+while true:
+    let tahmin = sayi_sor("Tahminin (1-100): ")
+    deneme += 1
+    if tahmin == gizli:
+        print("Bildin! {deneme} denemede.")
+        break
+    print("Daha büyük" if tahmin < gizli else "Daha küçük")

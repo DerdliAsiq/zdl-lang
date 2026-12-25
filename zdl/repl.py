@@ -3,7 +3,7 @@ import sys
 from . import __version__
 from .lexer import Lexer
 from .parser import Parser
-from .evaluator import Evaluator, BuiltinFunction, ErrorClass, Module
+from .evaluator import Evaluator, Module
 from .errors import ZdlError, ZdlThrowable
 
 
@@ -91,7 +91,7 @@ class Repl:
         user_vars = []
         for name in sorted(env.values):
             value, mutable = env.values[name]
-            if isinstance(value, (BuiltinFunction, ErrorClass, Module)):
+            if isinstance(value, Module):
                 continue
             user_vars.append((name, value, mutable))
         if not user_vars:
@@ -134,6 +134,8 @@ class Repl:
                         print(self.ev._to_string(value))
                 else:
                     self.ev.exec_stmt(stmt, self.ev.global_env)
+        except KeyboardInterrupt:
+            print("\nKeyboardInterrupt", file=sys.stderr)
         except ZdlThrowable as e:
             print(f"Uncaught {e.type_name}: {e.message}", file=sys.stderr)
         except ZdlError as e:
