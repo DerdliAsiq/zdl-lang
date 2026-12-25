@@ -6,9 +6,12 @@ GitHub buraxılışlarından işletim sisteminize uygun tek dosyalık paketi ind
 
 | Platform | Dosya |
 |----------|-------|
-| Windows | `zdl.exe` |
-| Linux | `zdl` |
-| macOS | `zdl` |
+| Windows (x64) | `zdl-windows-x64.exe` |
+| Linux (x64) | `zdl-linux-x64` |
+| macOS (Apple Silicon) | `zdl-macos-arm64` |
+
+Dosyanın adını `zdl` (Windows'ta `zdl.exe`) yapıp PATH'teki bir klasöre koyun.
+Linux ve macOS'ta çalıştırma izni verin: `chmod +x zdl`.
 
 Python kurulumu **gerekmez**; Python çalışma zamanı paketin içindedir.
 

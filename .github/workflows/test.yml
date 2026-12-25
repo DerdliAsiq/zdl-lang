@@ -66,3 +66,30 @@ jobs:
         with:
           name: vscode-extension
           path: vscode-extension/*.vsix
+
+  # `v1.2.3` etiketi push edilince, bütün işler geçtiyse yayınlar
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, extension]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - name: Yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qx "__version__ = \"$version\"" zdl/__init__.py
+          mkdir out
+          mv art/zdl-Linux/zdl out/zdl-linux-x64
+          mv art/zdl-macOS/zdl out/zdl-macos-arm64
+          mv art/zdl-Windows/zdl.exe out/zdl-windows-x64.exe
+          mv art/vscode-extension/*.vsix out/
+          awk -v v="## [$version]" 'index($0, "## [") == 1 { on = index($0, v) == 1; next } on' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "ZDL $version" --notes-file notes.md

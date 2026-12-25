@@ -125,8 +125,8 @@ python -m zdl               # aynı etki
 
 ### Python olmadan (tek dosyalık paket)
 
-GitHub buraxılışlarından `zdl.exe` (Windows) veya `zdl` (Linux/macOS)
-paketini indirip çalıştırın — Python gerekmez. Kaynaktan derleme ve paket
+GitHub buraxılışlarından işletim sistemine uygun dosyayı (Windows, Linux, macOS)
+indirip çalıştırın — Python gerekmez. Kaynaktan derleme ve paket
 içi modül yolları için bkz. [INSTALL.md](INSTALL.md).
 
 ### Gereksinimler
