@@ -201,7 +201,7 @@ _TYPE_NAMES = (
     ("class", (type, BuiltinType)), ("function", _FUNCTIONS),
 )
 _ZDL_NAMES = {"NoneType": "none", "builtin_function_or_method": "function",
-              "ZdlFile": "file", "BuiltinFunction": "function", "BuiltinType": "class",
+              "ZdlFile": "file", "TextBuffer": "file", "BuiltinFunction": "function", "BuiltinType": "class",
               "type": "class", "Module": "module", "Range": "range"}
 
 
@@ -453,7 +453,8 @@ def first_bound(inner, outer):
 
 
 def format_value(value, spec):
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
+    own = isinstance(value, ZdlObject) and type(value).__format__ is not object.__format__
+    if not own and (not isinstance(value, (int, float)) or isinstance(value, bool)):
         value = to_string(value)
     return format(value, spec)
 
@@ -686,6 +687,9 @@ def suggest(name, candidates):
 
 
 def undefined(name, candidates):
+    from .libs import LIBRARIES
+    if name in LIBRARIES:
+        return f"'{name}' is not defined", f"add 'import {name}'"
     near = suggest(name, candidates)
     return f"'{name}' is not defined", f"did you mean '{near}'?" if near else None
 
@@ -736,6 +740,10 @@ def _translate(e, unit, kind, direct):
                 return ZdlRuntimeError(f"Type '{known}' has no {what}"
                                        + ("s" if what == "method" else f" '{name}'"))
             return ZdlRuntimeError(f"'{owner}' has no {what} '{name}'")
+    if isinstance(e, AttributeError) and not direct:  # kütüphaneye yanlış türde değer verilmiş
+        m = _NO_ATTRIBUTE.search(text)
+        if m:
+            return python_error(TypeError(f"unexpected {_zdl_type(m['obj'] or m['cls'])} value"))
     if isinstance(e, TypeError):
         m = _ARGUMENTS.match(text)
         if m:

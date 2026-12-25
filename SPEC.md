@@ -34,6 +34,8 @@ ama sözdizimi ve bazı davranışları bilinçli olarak farklıdır.
   `"{ifade:biçim}"` Python biçim kurallarını kullanır (`.2f`, `>8`, `,`).
   Interpolation prefix'sizdir: `"Merhaba {isim}"`, `{{` → literal `{`,
   `}}` → literal `}`. İç içe tırnaklar ve süslü parantezler desteklenir.
+- **Ham metin:** `r"..."`, `r'...'`, `r"""..."""`; kaçış ve interpolation yoktur (`r"\d{2}"`).
+- Noktadan sonra anahtar kelime de isimdir: `regex.match(...)`.
 - **Tanımlayıcı:** `[A-Za-z_][A-Za-z0-9_]*`.
 
 ### Ayrılmış Anahtar Kelimeler
@@ -289,6 +291,10 @@ yerleşik fonksiyonlar (ayrı kapsamdadır, aynı ad yeniden tanımlanabilir): `
 `isinstance`, `list`, `tuple`, `dict`, `set`, `abs`, `round`, `min`, `max`, `ord`, `chr`, `print`, `len`, `str`, `int`, `float`, `bool`,
 `range`, `sum`, `sorted`, `reversed`, `enumerate`, `zip`, `any`, `all`,
 `map`, `filter`, `reduce`, `open`.
+
+Öteki yerleşik kütüphaneler (`regex`, `dates`, `containers`, `paths`, `web` ...) `import`
+ister ve ilk kullanımda yüklenir; tam liste README'nin "İçe Aktarılan Kütüphaneler"
+bölümündedir. Nesneleri sınıftır (`isinstance(x, dates.Date)`); hataları `catch` ile yakalanır.
 
 ---
 

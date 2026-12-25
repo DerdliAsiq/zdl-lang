@@ -116,6 +116,10 @@ class LspTests(unittest.TestCase):
                              self._labels(3, 10))
         self.assertFalse({"par", "ic"} & self._labels(4, 6))
 
+    def test_completion_of_imported_library(self):
+        self._open("import regex as r\nr.find\n")
+        self.assertLessEqual({"find", "match", "Match"}, self._labels(1, 2))
+
     def test_completion_in_broken_code_uses_last_good_analysis(self):
         self._open("fn f(par):\n    let ic = 2\n")
         self.assertTrue(self._change("fn f(par):\n    let ic = 2\n    print(i"))

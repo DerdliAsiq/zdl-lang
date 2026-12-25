@@ -909,7 +909,7 @@ class Compiler:
         root = path.split(".")[0]
         module = self.find_module(path)
         if module is not None:
-            if not stmt.alias:
+            if not stmt.alias and path != root:
                 module = self.builtins[root]
             return [self._bind_import(stmt.alias or root, self._const(module), module, stmt)]
         value = _call("import", py.Constant(path), py.Constant(not stmt.alias and "." in path))

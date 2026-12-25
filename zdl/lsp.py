@@ -9,6 +9,7 @@ from . import __version__
 from .checker import analyze
 from .errors import ZdlSyntaxError
 from .formatter import format_source
+from . import libs
 from .runtime import Module
 from .tokens import KEYWORDS
 
@@ -218,6 +219,8 @@ class Server:
                 root = m.group(1) if m else None
                 path = (m.group(2).split(".")[1:] if m and m.group(3) else []) + path
             target = builtins.get(root)
+            if root in libs.LIBRARIES and member.group(1).split(".")[0] in symbols:
+                target = libs.load(root)
             for part in path:
                 target = target.__dict__.get(part) if isinstance(target, Module) else None
             if not isinstance(target, Module):

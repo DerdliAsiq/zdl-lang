@@ -1,0 +1,32 @@
+# Veri yapısı ve fonksiyon kütüphaneleri
+import containers
+import priority
+import binsearch
+import sequences
+import functions
+import operators
+
+let sayac = containers.Counter(["elma", "armut", "elma"])
+print(sayac["elma"], sayac["kivi"], sayac.most_common(1))
+
+let gruplar = containers.DefaultDict(list)
+for kelime in ["ali", "ayşe", "bora"]:
+    gruplar[kelime[0]].append(kelime)
+print(gruplar.to_dict())
+
+let isler = priority.PriorityQueue()
+isler.add("ders", 2)
+isler.add("yangın", 1)
+print(isler.take(), len(isler))
+
+let sirali = [1, 3, 7]
+binsearch.insert(sirali, 5)
+print(sirali, binsearch.find(sirali, 7), binsearch.find(sirali, 4))
+print(sequences.combinations(["a", "b", "c"], 2), sequences.chunks([1, 2, 3, 4, 5], 2))
+
+@functions.cached
+fn fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+print(fib(80), functions.partial(operators.multiply, 10)(4))
+print("done")

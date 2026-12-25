@@ -1,0 +1,27 @@
+# Dosya ve veri biçimi kütüphaneleri; her şey geçici klasörde yapılır
+import tempfiles
+import paths
+import folders
+import csv
+import ini
+import toml
+import xml
+import ziparchive
+
+with tempfiles.TempFolder() as klasor:
+    let kok = paths.Path(klasor, "proje")
+    kok.make_dir()
+    csv.write(kok / "notlar.csv", [{"ad": "Ali", "not": 90}, {"ad": "Ece", "not": 100}])
+    for satir in csv.read_dicts(kok / "notlar.csv"):
+        print(satir["ad"], int(satir["not"]) + 1)
+    ini.write(kok / "ayar.ini", {"ekran": {"renk": "mavi"}})
+    print(ini.read(kok / "ayar.ini"))
+    ziparchive.create(paths.Path(klasor, "yedek.zip"), kok)
+    folders.delete_all(kok)
+    ziparchive.extract(paths.Path(klasor, "yedek.zip"), klasor)
+    print([dosya.name for dosya in kok.list()])
+
+print(toml.parse("[paket]\nad = \"zdl\"")["paket"])
+let belge = xml.parse("<liste><kitap yil='1999'>Dil</kitap></liste>")
+print(belge.find("kitap").text, belge.find("kitap").attributes)
+print("done")

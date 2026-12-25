@@ -8,7 +8,7 @@ from .errors import ZdlSyntaxError
 from .evaluator import make_builtins
 from .lexer import Lexer
 from .parser import Parser
-from .runtime import literal, suggest
+from .runtime import literal, undefined
 
 
 @dataclass(eq=False)
@@ -118,9 +118,8 @@ class Analysis:
         while cur is not None:
             visible.update(cur.symbols)
             cur = cur.parent
-        near = suggest(name, sorted(visible))
-        error = ZdlSyntaxError(f"'{name}' is not defined", line, col,
-                               hint=f"did you mean '{near}'?" if near else None)
+        message, hint = undefined(name, sorted(visible))
+        error = ZdlSyntaxError(message, line, col, hint=hint)
         error.attach(self.filename, self.source)
         self.errors.append(error)
 

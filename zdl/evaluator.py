@@ -5,7 +5,7 @@ import os
 import sys
 from types import ModuleType
 
-from . import mathlib, stdlib
+from . import libs, mathlib, stdlib
 from .compiler import Compiler, Scope
 from .errors import ZdlError, ZdlRuntimeError
 from .lexer import Lexer
@@ -142,10 +142,13 @@ class Evaluator:
         return self.module_loader.load_package(path) if package else self.module_loader.load(path)
 
     def _find_builtin_module(self, path):
-        """`math` veya `math.stats`; kullanıcının aynı adlı dosyası varsa None."""
+        """`math`, `math.stats` veya `regex`; kullanıcının aynı adlı dosyası varsa None."""
         root, *rest = path.split(".")
-        if root not in BUILTIN_MODULES or self.module_loader.find_file(path) is not None:
+        if root not in BUILTIN_MODULES and path not in libs.LIBRARIES \
+                or self.module_loader.find_file(path) is not None:
             return None
+        if path in libs.LIBRARIES:
+            return libs.load(path)
         module = self.builtins[root]
         for part in rest:
             module = module.__dict__.get(part) if isinstance(module, Module) else None

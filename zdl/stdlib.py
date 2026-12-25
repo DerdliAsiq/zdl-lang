@@ -115,10 +115,14 @@ def _module(name, functions):
 
 def _os_module():
     module = Module("os", {name: _wrap(getattr(os, name), f"os.{name}") for name in
-                           ("getcwd", "listdir", "mkdir", "rmdir", "remove", "rename")})
+                           ("getcwd", "listdir", "mkdir", "makedirs", "rmdir", "remove", "rename", "chdir",
+                            "getenv", "cpu_count", "getpid")})
+    module.__dict__["walk"] = _wrap(lambda top: [list(entry) for entry in os.walk(top)], "os.walk")
+    module.__dict__.update(name=os.name, sep=os.sep)
     module.__dict__["path"] = Module("path", {
         name: _wrap(getattr(os.path, name), f"os.path.{name}") for name in
-        ("exists", "isfile", "isdir", "join", "basename", "dirname")})
+        ("exists", "isfile", "isdir", "join", "basename", "dirname", "abspath", "splitext",
+         "getsize", "getmtime", "expanduser")})
     module.__dict__["environ"] = dict(os.environ)
     return module
 
@@ -138,4 +142,7 @@ def modules(argv):
     """`open` ve math dışındaki yerleşik modüller; `sys.argv` programa özeldir."""
     return {**_SHARED, "sys": Module("sys", {
         "argv": list(argv), "platform": _sys.platform, "version": _sys.version.split()[0],
-        "exit": BuiltinFunction("exit", _exit)})}
+        "exit": BuiltinFunction("exit", _exit),
+        "read_input": BuiltinFunction("read_input", lambda: _sys.stdin.read()),
+        "print_error": BuiltinFunction("print_error", lambda *args: print(
+            *map(to_string, args), file=_sys.stderr))})}

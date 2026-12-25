@@ -1,0 +1,26 @@
+# Metin ve zaman kütüphaneleri
+import regex
+import paragraph
+import compare
+import unicode
+import letters
+import dates
+import calendar
+
+let metin = "Ali: 0532 111 22 33, Ece: 0555 444 55 66"
+for bulunan in regex.find_all(r"(?P<ad>\w+): (\d{4})", metin):
+    print(bulunan.names["ad"], bulunan.groups[1])
+print(regex.replace(r"\d", "*", "pin 1234"), regex.match(r"\d+", "12 elma").text)
+
+print(paragraph.wrap("ZDL ile metinleri satırlara bölmek kolaydır", 16))
+print(compare.closest("printt", ["input", "print", "len"]))
+print(unicode.strip_accents("şeker çöreği"), letters.digits)
+
+let gun = dates.Date(2026, 12, 26)
+print(gun.format("%d.%m.%Y"), gun + dates.Duration(weeks=1), (dates.Date(2027, 1, 1) - gun).days)
+print(dates.parse("26/12/2026 09:30", "%d/%m/%Y %H:%M"), calendar.days_in_month(2028, 2))
+try:
+    dates.Date(2026, 2, 30)
+catch ValueError:
+    print("böyle bir gün yok")
+print("done")

@@ -10,15 +10,18 @@ ZDL (ZeroDay Language) is an educational, Python-inspired language that compiles
 python main.py                      # REPL (same as `python -m zdl`)
 python main.py examples/demo.zd     # run a program
 python main.py check <file.zd>      # syntax + undefined names, without running
+python main.py fmt <file.zd>        # normalize indentation (--check: only report)
+python main.py test [path]          # unittest + .zd test files
 python main.py lsp                  # language server over stdio
 
 python -m unittest discover -s tests                                         # all tests
 python -m unittest tests.test_tooling.CheckerTests.test_valid_program        # single test
 
 pip install -e ".[build]" && python scripts/build.py   # PyInstaller binary in dist/, with smoke tests
+pypy3 scripts/build_fast.py         # fast package (launcher + PyPy + ZDL) in dist/fast/; must run under PyPy
 ```
 
-Tests are plain `unittest`; no linter is configured.
+Tests are plain `unittest`; no linter is configured. CI runs them on Linux and Windows with Python 3.10, 3.14 and PyPy 3.11, and also requires `check` and `fmt --check` to pass on `examples/*.zd`.
 
 ## Architecture
 
@@ -30,8 +33,9 @@ Pipeline: `Lexer(source).tokenize()` -> `Parser(tokens).parse_program()` -> `Eva
 - **Positions**: the Python line number of a node is an index into `Unit.positions`, which holds the ZDL line, column and kind. Reserve the position of a function, lambda or comprehension before compiling its body; PyPy loses lines smaller than the function's own.
 - **Runtime** (`runtime.py`): ZDL functions are Python functions and ZDL classes are Python classes under `ZdlObject`. `convert()` translates Python exceptions into ZDL errors from their text and traceback. Python-only methods must not leak: names in `PYTHON_NAMES` go through `call_method` / `get_attr`.
 - **Evaluator** runs compiled code in a real module dict (PyPy only optimizes those) and loads modules.
-- Behaviour must be the same on CPython and PyPy; `tests/test_engine.py` pins the subtle cases. Run `python benchmarks/run.py` after touching the compiler.
+- Behaviour must be the same on CPython and PyPy; `tests/test_engine.py` pins the subtle cases. Run `python benchmarks/run.py` after touching the compiler; CI fails if the fast package is slower than Python on any benchmark (`--min 1.0`, Linux and macOS).
 - **Built-ins** live in three places: core functions in `runtime.DIRECT`; `math` in `mathlib.py`; the rest in `stdlib.modules()`. Built-in modules are resolved last, so programs can reuse the names; built-in modules need no import, but `import math` also works (`BUILTIN_MODULES`); a user's `.zd` file with the same name wins.
+- **Importable libraries** (`zdl/libs/`): `LIBRARIES` maps each name to its group file, where a function of the same name returns `{name: value}`; loaded on first `import`, never predefined. Python objects are wrapped in `Native` subclasses. Every member must appear in that library's README table row (`tests/test_libs.py` checks).
 - **Imports**: `ModuleLoader` runs each `.zd` module in a new Evaluator that shares the loader, so the cache and cycle detection apply across modules. `cli._search_paths` sets the order: script directory, cwd, `.zdl/lib/*/src`, then `sys._MEIPASS` in frozen builds.
 - **Checker** (`checker.py`) is scope-aware: `Analysis` opens one `Scope` per block and resolves every name; names in a scope are visible regardless of order. Built-in names come from a fresh `Evaluator`. New AST nodes that bind names or open blocks need a branch in `Analysis._hoist` / `Analysis._visit`. `lsp.py` answers editor requests from the same `Analysis`, keeping the last valid one while the code does not parse.
 - **VS Code extension** (`vscode-extension/`): its grammar must list every keyword and built-in; `tests/test_vscode_extension.py` checks this.
@@ -50,7 +54,11 @@ Tokens/lexer if needed, then `ast_nodes.py`, `parser.py`, `compiler.py`, and `ch
 Tests enforce some of this:
 - Every `examples/*.zd` file must have an entry in `ExampleFileTests.EXPECTED` in `tests/test_examples.py`.
 - Every `zdl` code block in `README.md` must parse.
-- The version is hardcoded in `zdl/__init__.py`, `pyproject.toml` and `test_version_and_changelog`.
+- The version is hardcoded in `zdl/__init__.py`, `pyproject.toml` and `test_version_and_changelog`. `vscode-extension/package.json` has its own version, which no test checks.
+
+## Releasing
+
+Pushing a `vX.Y.Z` tag makes `.github/workflows/test.yml` publish a GitHub release once all jobs pass. The tag must match `zdl/__init__.py`, and the release notes are the `## [X.Y.Z]` section of `CHANGELOG.md`, which must not be empty.
 
 ## Docs and conventions
 

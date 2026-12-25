@@ -1440,7 +1440,8 @@ sınıfını yazabilirsin. Yerleşik hatalarda `as e` mesaj metnini, kendi sın�
 
 ## Standart Kütüphane
 
-Tüm modüller ve builtin'ler doğrudan erişilebilir; kendi `.zd` dosyalarını
+`math`, `random`, `time`, `os`, `sys`, `json` ve builtin'ler doğrudan erişilebilir; öteki
+kütüphaneler [`import` ister](#i̇çe-aktarılan-kütüphaneler); kendi `.zd` dosyalarını
 `import` ile de yükleyebilirsin ([v0.2.0 — Yeni Özellikler](#v020--yeni-özellikler)).
 
 ### Builtin Fonksiyonlar
@@ -1548,6 +1549,10 @@ birikmez. `root` için f(a) ile f(b) ters işaretli olmalıdır.
 | `os.mkdir(path)` / `os.remove(path)` / `os.rename(a, b)` | Dosya sistemi işlemleri |
 | `os.path.exists(p)` / `isfile(p)` / `isdir(p)` | Yol kontrolleri |
 | `os.path.join(a, b)` / `basename(p)` / `dirname(p)` | Yol yardımcıları |
+| `os.path.abspath(p)` / `splitext(p)` / `getsize(p)` / `getmtime(p)` / `expanduser(p)` | Tam yol, uzantı, boyut, değişme zamanı, `~` |
+| `os.makedirs(path)` / `os.rmdir(path)` / `os.chdir(path)` | İç içe klasör oluştur / boş klasörü sil / dizin değiştir |
+| `os.walk(path)` | `[klasör, alt klasörler, dosyalar]` listesi |
+| `os.getenv(ad)` / `os.cpu_count()` / `os.getpid()` / `os.name` / `os.sep` | Sistem bilgisi |
 | `os.environ` | Ortam değişkenleri sözlüğü |
 
 ### `sys` Modülü (v0.2.0)
@@ -1557,6 +1562,8 @@ birikmez. `root` için f(a) ile f(b) ters işaretli olmalıdır.
 | `sys.argv` | Komut satırı argümanları |
 | `sys.platform` / `sys.version` | Platform ve Python sürümü |
 | `sys.exit(code)` | Programı koduyla sonlandır |
+| `sys.read_input()` | Standart girdinin tamamı |
+| `sys.print_error(...)` | Hata akışına yazdır |
 
 ### `json` Modülü (v0.2.0)
 
@@ -1567,6 +1574,96 @@ birikmez. `root` için f(a) ile f(b) ters işaretli olmalıdır.
 
 `{` karakteri string interpolation başlattığı için JSON metinlerinde süslü
 parantezler kaçırılır: `json.parse('{{"x": 42}}')`.
+
+### İçe Aktarılan Kütüphaneler
+
+Aşağıdakiler kullanılmadan önce `import` ister (`import regex`, `import regex as r`,
+`from decimals import Decimal`) ve yalnızca o zaman yüklenir. Aynı adlı kendi `.zd` dosyan
+varsa o alınır. Çalışır örnekler: `examples/lib_*.zd`.
+
+```zdl
+import regex
+import dates
+from decimals import Decimal
+
+print(regex.find(r"\d{4}", "yıl 2026"))                    # 2026
+print(dates.Date(2026, 12, 26) + dates.Duration(days=7))   # 2027-01-02
+print(Decimal("0.1") + Decimal("0.2"))                     # 0.3
+```
+
+`r"..."` ham metindir: `\` ve `{` olduğu gibi kalır; desen yazarken bunu kullan.
+
+**Metin ve zaman**
+
+| Kütüphane | Python'daki adı | İçindekiler |
+|---|---|---|
+| `regex` | `re` | `find`, `match` (baştan), `full` (tamamı), `test`, `find_all`, `replace(desen, yeni, metin)`, `split`, `escape`; sonuç `Match`: `.text`, `.start`, `.end`, `.groups`, `.names` |
+| `letters` | `string` | `lower`, `upper`, `all`, `digits`, `hex_digits`, `octal_digits`, `punctuation`, `whitespace`, `printable` |
+| `paragraph` | `textwrap` | `wrap(metin, genişlik)`, `fill`, `shorten`, `indent`, `dedent` |
+| `compare` | `difflib` | `ratio`, `closest(kelime, liste)`, `lines`, `unified` |
+| `unicode` | `unicodedata` | `name`, `char`, `category`, `normalize`, `strip_accents` |
+| `dates` | `datetime` | `Date`, `DateTime`, `Duration`, `today`, `now`, `parse(metin, biçim)`, `from_timestamp` |
+| `timezones` | `zoneinfo` | `now("Asia/Baku")`, `convert(zaman, dilim)`, `offset`, `exists`, `names` |
+| `calendar` | `calendar` | `is_leap`, `days_in_month`, `weekday` (1 = pazartesi), `weeks`, `month_text`, `year_text`, `month_names`, `day_names` |
+
+**Veri ve fonksiyon**
+
+| Kütüphane | Python'daki adı | İçindekiler |
+|---|---|---|
+| `containers` | `collections` | `Counter`, `DefaultDict(list)`, `Queue` (`add`, `add_first`, `take`, `take_last`, `rotate`) |
+| `priority` | `heapq` | `PriorityQueue` (`add(öğe, öncelik)`, `take`, `peek`), `smallest(liste, n)`, `largest` |
+| `binsearch` | `bisect` | `find` (yoksa -1), `insert`, `first_place`, `last_place`; liste sıralı olmalıdır |
+| `sequences` | `itertools` | `chain`, `product`, `permutations`, `combinations`, `combinations_with_repeat`, `accumulate`, `group_by`, `chunks`, `pairs`, `cycle(liste, n)`, `zip_longest`, `take_while`, `drop_while`; hepsi liste döner |
+| `functions` | `functools` | `partial`, `compose`, `cached` (dekoratör) |
+| `operators` | `operator` | `add`, `subtract`, `multiply`, `divide`, `floor_divide`, `remainder`, `power`, `negate`, `equal`, `not_equal`, `less`, `less_equal`, `greater`, `greater_equal`, `contains`, `item`, `attribute`, `method` |
+
+**Dosya ve veri biçimi**
+
+| Kütüphane | Python'daki adı | İçindekiler |
+|---|---|---|
+| `paths` | `pathlib` | `Path` (`/` ile birleşir; `read`, `write`, `list`, `find`, `make_dir`, `delete` ...), `current`, `home` |
+| `folders` | `shutil` | `copy`, `move`, `delete_all` (klasörü içindekilerle, geri dönüşsüz siler), `disk_space`, `find_program` |
+| `finder` | `glob` | `find("**/*.zd", klasör)`, `matches(ad, desen)` |
+| `tempfiles` | `tempfile` | `TempFolder` (`with` bitince silinir), `file`, `folder` |
+| `textbuffer` | `io` | `create(metin)`: bellekteki dosya |
+| `csv` | `csv` | `read`, `write`, `parse`, `stringify`, `read_dicts`, `parse_dicts` |
+| `ini` | `configparser` | `read`, `write`, `parse`, `stringify` |
+| `toml` | `tomllib` | `read`, `write`, `parse`, `stringify` (Python 3.10'da TOML'un bir kısmı) |
+| `xml` | `xml.etree` | `read`, `write`, `parse`, `stringify`, `Element` (`.tag`, `.text`, `.attributes`, `.children`, `find`, `find_all`, `add`) |
+| `gzip` | `gzip` | `read`, `write`, `pack(dosya, hedef)`, `unpack` |
+| `compression` | `zlib` | `compress` (base64 metni döner), `decompress`, `crc32` |
+| `ziparchive` | `zipfile` | `create(arşiv, yollar)`, `add`, `names`, `read`, `extract` |
+| `tararchive` | `tarfile` | `create`, `names`, `read`, `extract` |
+
+**Sayı ve güvenlik**
+
+| Kütüphane | Python'daki adı | İçindekiler |
+|---|---|---|
+| `stats` | `statistics` | `mean`, `median`, `median_low`, `median_high`, `mode`, `modes`, `geometric_mean`, `harmonic_mean`, `variance`, `stdev`, `population_variance`, `population_stdev`, `quantiles`, `correlation`, `covariance`, `linear_fit` |
+| `decimals` | `decimal` | `Decimal` (`round` yarımı yukarı yuvarlar, `sqrt`), `set_precision` |
+| `fractions` | `fractions` | `Fraction` (`numerator`, `denominator`, `simplest`) |
+| `complex` | `cmath` | `Complex` (`real`, `imag`, `phase`, `conjugate`), `from_polar`, `sqrt`, `exp`, `log`, `sin`, `cos`, `tan` |
+| `hashing` | `hashlib` | `sha256`, `sha512`, `sha3_256`, `blake2b`, `sha1`, `md5`, `file(yol)`; `md5` ve `sha1` güvenlik için kullanılmaz |
+| `signing` | `hmac` | `sign(anahtar, metin)`, `verify(anahtar, metin, imza)` |
+| `secrets` | `secrets` | `token`, `url_token`, `number`, `choice`, `password`, `equal` |
+| `encoding` | `base64` | `to_base64`, `from_base64`, `to_base32`, `from_base32`, `to_hex`, `from_hex` |
+
+**Sistem ve araçlar**
+
+| Kütüphane | Python'daki adı | İçindekiler |
+|---|---|---|
+| `commands` | `subprocess` | `run(["git", "status"])`, `shell("...")`; `Result`: `.ok`, `.code`, `.output`, `.errors` |
+| `computer` | `platform` | `system`, `release`, `version`, `machine`, `name`, `description`, `cpu_count` |
+| `options` | `argparse` | `Options` (`argument`, `option`, `flag`, `parse(sys.argv[1:])`) |
+| `logs` | `logging` | `debug`, `info`, `warning`, `error`, `critical`, `set_level`, `to_file` |
+| `password` | `getpass` | `ask` (yazılan görünmez), `user_name` |
+| `pretty` | `pprint` | `show(değer, width=80)`, `format` |
+| `colors` | `colorama` | `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`; arka plan: `on_black`, `on_red`, `on_green`, `on_yellow`, `on_blue`, `on_magenta`, `on_cyan`, `on_white`; `bold`, `dim`, `italic`, `underline`, `reverse`; `enable`, `remove` |
+| `stopwatch` | `timeit` | `Stopwatch` (`elapsed`, `restart`), `measure(fn, times=1)` |
+| `web` | `urllib` | `get`, `post(url, data=, json=)`, `download(url, yol)`, `parse`, `query`, `join`, `encode`, `decode`; `Response`: `.ok`, `.status`, `.text`, `.headers`, `json()` |
+
+ZDL'de bayt türü yoktur; dosya, özet ve sıkıştırma kütüphaneleri UTF-8 metinle çalışır.
+`commands.shell` metnine ve `folders.delete_all` yoluna kullanıcıdan gelen değeri denetlemeden verme.
 
 ### Dosya Nesnesi (`open`)
 
@@ -1827,7 +1924,7 @@ zdl-lang/
 │   ├── project.py          # Proje kökü
 │   ├── toml_lite.py        # zdl.toml okuma/yazma
 │   └── __main__.py         # `python -m zdl` için
-├── examples/               # Örnek .zd dosyaları (phase2–24, tahmin.zd, utils.zd)
+├── examples/               # Örnek .zd dosyaları (phase2–24, lib_*.zd, tahmin.zd, utils.zd)
 ├── tests/                  # unittest regresyon paketi
 ├── benchmarks/             # ZDL ve Python hız karşılaştırması
 ├── scripts/                # Paket ve kurulum programı betikleri

@@ -57,6 +57,11 @@ class ExampleFileTests(unittest.TestCase):
                        "85 87.5 81.25\n5 [[5, 5], [5, 10]]\n[1, 3]\n6.0\n3.0\n1.414214\ndone"],
         "phase23.zd": ["Merhaba Ali! Merhaba Ayşe? Hey Can!\n[1] [2]\nSelam Ece!\na-b.\n",
                        "['armut', 'kivi', 'nar'] -5\n(1, 3) true true 2 2 (10, 20)\n[1, 2] true (0, 1)"],
+        "lib_text.zd": ["Ali 0532\nEce 0555\npin **** 12", "26.12.2026 2027-01-02 6", "done"],
+        "lib_data.zd": ["2 0 [['elma', 2]]", "yangın 1", "23416728348467685 40\ndone"],
+        "lib_files.zd": ["Ali 91\nEce 101", "['ayar.ini', 'notlar.csv']", "done"],
+        "lib_numbers.zd": ["false true\nToplam: 2,469.00 TL 2.68\n1/2 2j", "true false", "done"],
+        "lib_system.zd": ["{'dosya': 'a.txt', 'tekrar': 3, 'sessiz': false}", "renksiz true", "done"],
         "phase24.zd": ["1234.57 1,234.6 00042 25.6% [sol   ] [  orta  ]\nBirinci satır\n"
                        "  girinti korunur, \"tırnak\" serbest\ntoplam: 3\n"
                        "255 5 1000000 1500.0 2 7 4 -6 16\n"

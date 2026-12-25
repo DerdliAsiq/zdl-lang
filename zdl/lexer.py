@@ -134,13 +134,19 @@ class Lexer:
                 i = self._read_number(line, i, lineno)
                 continue
 
+            # Ham metin: r"..."
+            raw = ch == "r" and line[i + 1 : i + 2] in ("'", '"')
+            if raw:
+                i += 1
+                ch = line[i]
+
             # String
             if line.startswith(ch * 3, i) and ch in "\"'":
-                line, lineno, i = self._read_triple(line, i, lineno)
+                line, lineno, i = self._read_triple(line, i, lineno, raw)
                 n = len(line)
                 continue
             if ch in "\"'":
-                i = self._read_string(line, i, lineno)
+                i = self._read_string(line, i, lineno, raw)
                 continue
 
             # Tanımlayıcı / anahtar kelime
@@ -252,7 +258,7 @@ class Lexer:
         self.tokens.append(Token(*token, lineno, i + 1))
         return end
 
-    def _read_triple(self, line: str, i: int, lineno: int):
+    def _read_triple(self, line: str, i: int, lineno: int, raw: bool):
         """Çok satırlı metni okur; kapandığı (satır metni, satır no, sütun) döner."""
         quote = line[i : i + 3]
         start, parts = lineno, []
@@ -267,12 +273,12 @@ class Lexer:
                 begin = j = 0
             elif line.startswith(quote, j):
                 parts.append(line[begin:j])
-                self.tokens.append(Token(TokenType.STRING, "\n".join(parts), start, i + 1, 3))
+                self.tokens.append(Token(TokenType.STRING, "\n".join(parts), start, i + 1, 3, raw))
                 return line, lineno, j + 3
             else:
                 j += 2 if line[j] == "\\" else 1
 
-    def _read_string(self, line: str, i: int, lineno: int) -> int:
+    def _read_string(self, line: str, i: int, lineno: int, raw: bool) -> int:
         quote = line[i]
         col = i + 1
         i += 1
@@ -287,7 +293,7 @@ class Lexer:
             raise ZdlSyntaxError("Unterminated string", lineno, col)
         content = line[start:i]
         i += 1
-        self.tokens.append(Token(TokenType.STRING, content, lineno, col))
+        self.tokens.append(Token(TokenType.STRING, content, lineno, col, raw=raw))
         return i
 
     def _read_ident(self, line: str, i: int, lineno: int) -> int:

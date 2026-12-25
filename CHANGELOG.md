@@ -4,6 +4,14 @@ ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+### Added
+- `import` ile alınan 44 yerleşik kütüphane: `regex`, `dates`, `containers`, `sequences`, `paths`,
+  `csv`, `decimals`, `hashing`, `commands`, `web` ... (tam liste README'de)
+- `r"..."` ham metin: `r"\d{2}"`; noktadan sonra anahtar kelime (`regex.match`)
+- `os`: `makedirs`, `chdir`, `walk`, `getenv`, `cpu_count`, `getpid`, `name`, `sep`; `os.path`:
+  `abspath`, `splitext`, `getsize`, `getmtime`, `expanduser`; `sys`: `read_input`, `print_error`
+- `"{x:.2f}"`, sınıfın `__format__` metodunu kullanır
+
 ## [0.5.0] — 2026-12-25
 
 ### Added

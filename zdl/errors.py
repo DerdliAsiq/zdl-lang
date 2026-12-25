@@ -75,7 +75,10 @@ def python_error(e, line=None, col=None, hint=None, prefix=""):
     name = None
     if not isinstance(e, RecursionError):
         name = next((c.__name__ for c in type(e).__mro__ if c.__name__ in _CATCHABLE), None)
-    return ZdlRuntimeError(f"{prefix}{type(e).__name__}: {e}", line, col, hint=hint,
+    label = type(e).__name__
+    if name is None and type(e).__module__ != "builtins":
+        name = label = "ValueError"  # kütüphanelerin kendi hataları: re.error, zlib.error ...
+    return ZdlRuntimeError(f"{prefix}{label}: {e}", line, col, hint=hint,
                            type_name=name, message=str(e))
 
 
