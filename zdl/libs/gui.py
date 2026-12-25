@@ -41,6 +41,12 @@ def gui():  # Python: tkinter
             if self._window is not None:
                 self._window._raise_pending()
 
+        def pack(self, **options):
+            _safe(lambda: self._v.pack(**options))
+
+        def grid(self, **options):
+            _safe(lambda: self._v.grid(**options))
+
     class Canvas(Widget):
         def line(self, x1, y1, x2, y2, **options):
             return _safe(lambda: self._v.create_line(x1, y1, x2, y2, **options))

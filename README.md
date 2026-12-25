@@ -1666,7 +1666,7 @@ print(Decimal("0.1") + Decimal("0.2"))                     # 0.3
 
 | Kütüphane | Python'daki adı | İçindekiler |
 |---|---|---|
-| `gui` | `tkinter` | `Window` (`title`, `size`, `canvas`, `button`, `label`, `entry`, `after`, `update`, `run`, `close`), `Canvas` (`line`, `rectangle`, `oval`, `text`, `clear`), `Button` (`invoke`), `Label`, `Entry` (`text`, `set_text`, `value`, `set_value`), `config`, `destroy` |
+| `gui` | `tkinter` | `Window` (`title`, `size`, `canvas`, `button`, `label`, `entry`, `after`, `update`, `run`, `close`), `Canvas` (`line`, `rectangle`, `oval`, `text`, `clear`), `Button` (`invoke`), `Label`, `Entry` (`text`, `set_text`, `value`, `set_value`), `config`, `pack`, `grid`, `destroy` |
 
 `gui` Python'da `tkinter` gerektirir: CPython ve PyInstaller tek dosya paketinde çalışır; `_tkinter` içermeyen PyPy / `zdl-fast` paketinde `import gui` hatası verir. Ekran olmayan (headless) ortamda pencere açılamaz.
 
