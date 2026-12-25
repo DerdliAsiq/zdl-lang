@@ -276,6 +276,10 @@ class PackageSystemTests(unittest.TestCase):
                     data = f.read()
                 digest = hashlib.sha256(data).hexdigest()
                 self.assertIn(digest, buf.getvalue())
+                with open(archive + ".sha256", encoding="utf-8") as f:
+                    self.assertEqual(f.read(), f"{digest}  json_tools-1.2.0.zdlib\n")
+                with zipfile.ZipFile(archive) as zf:
+                    self.assertIn(b"src/json_tools.zd", zf.read("SHA256SUMS"))
 
                 os.chdir(project)
                 packages._install_archive(project, "json_tools", "1.2.0",
@@ -318,6 +322,44 @@ class PackageSystemTests(unittest.TestCase):
                                           expected_sha="0" * 64)
             with self.assertRaises(ZdlRuntimeError):
                 packages._extract_zdlib(data, os.path.join(base, "out"))
+
+    def test_pack_sha256sums_detect_tampering(self):
+        with tempfile.TemporaryDirectory() as base:
+            lib_dir = self._make_lib(base)
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(lib_dir)
+                with redirect_stdout(io.StringIO()):
+                    packages.cmd_pack([])
+            finally:
+                os.chdir(old_cwd)
+            archive = os.path.join(lib_dir, "json_tools-1.2.0.zdlib")
+            buf = io.BytesIO()
+            with zipfile.ZipFile(archive) as src, zipfile.ZipFile(buf, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info.filename)
+                    if info.filename == "src/json_tools.zd":
+                        data = b"let VERSION = '9.9.9'\n"
+                    dst.writestr(info.filename, data)
+            with self.assertRaisesRegex(ZdlRuntimeError, "checksum mismatch"):
+                packages._extract_zdlib(buf.getvalue(), os.path.join(base, "out"))
+
+    def test_download_verifies_sha256_sidecar(self):
+        def urlopen(req, timeout):
+            url = req.full_url
+            if url.endswith("/tags/1.0.0"):
+                return io.BytesIO(b'{"assets": ['
+                                  b'{"name": "lib-1.0.0.zdlib", "browser_download_url": "https://x/lib"},'
+                                  b'{"name": "lib-1.0.0.zdlib.sha256", "browser_download_url": "https://x/sum"}]}')
+            if url == "https://x/lib":
+                return io.BytesIO(b"data")
+            if url == "https://x/sum":
+                return io.BytesIO(b"0" * 64 + b"  lib-1.0.0.zdlib\n")
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+        with mock.patch("urllib.request.urlopen", urlopen):
+            with self.assertRaisesRegex(ZdlRuntimeError, "checksum mismatch"):
+                packages._download_github_zdlib("u", "r", "1.0.0")
 
     def _archive(self, name="lib", version="1.0.0", zdl=">=0.2.0", dirs=()):
         buf = io.BytesIO()
@@ -377,7 +419,8 @@ class PackageSystemTests(unittest.TestCase):
             self._run(packages.cmd_pack, lib_dir)
             with zipfile.ZipFile(os.path.join(lib_dir, "json_tools-1.2.0.zdlib")) as zf:
                 self.assertEqual(zf.namelist(),
-                                 ["LICENSE", "README.md", "src/json_tools.zd", "zdl.toml"])
+                                 ["LICENSE", "README.md", "src/json_tools.zd", "zdl.toml",
+                                  "SHA256SUMS"])
 
     def test_install_upgrade_and_same_version_checksum(self):
         manifest = '[dependencies]\nlib = "%s"\n[sources]\nlib = "github:u/r"\n'

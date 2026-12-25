@@ -17,6 +17,7 @@ from .errors import ZdlRuntimeError
 from .project import LIB_DIR, MANIFEST, project_root
 
 LOCKFILE = "zdl.lock"
+CHECKSUMS = "SHA256SUMS"
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 BRANCH_NAMES = {"main", "master", "dev", "develop", "HEAD", "latest"}
@@ -90,6 +91,22 @@ def _extract_zdlib(data, dest):
         tmp = tempfile.mkdtemp(prefix=".tmp-", dir=parent)
         try:
             zf.extractall(tmp)
+            sums = os.path.join(tmp, CHECKSUMS)
+            if os.path.isfile(sums):
+                with open(sums, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        expected, _, name = line.partition("  ")
+                        if not _safe_member(name):
+                            _fail(f"unsafe path in {CHECKSUMS}: {name}")
+                        path = os.path.join(tmp, name)
+                        if not os.path.isfile(path):
+                            _fail(f"missing file '{name}' listed in {CHECKSUMS}")
+                        with open(path, "rb") as f:
+                            if _sha256(f.read()) != expected:
+                                _fail(f"checksum mismatch for '{name}' in {CHECKSUMS}")
             if os.path.exists(dest):
                 shutil.rmtree(dest)
             shutil.move(tmp, dest)
@@ -110,8 +127,8 @@ def cmd_pack(args):
     for root, dirs, files in os.walk(directory):
         dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("__pycache__", "tests")]
         for fn in files:
-            # Gizli dosyalar (.env gibi) sır içerebilir; pakete girmez
-            if fn.startswith(".") or fn.endswith(".zdlib"):
+            # Gizli dosyalar (.env gibi) sır içerebilir; özet dosyaları pakete girmez
+            if fn.startswith(".") or fn.endswith((".zdlib", ".sha256")) or fn == CHECKSUMS:
                 continue
             full = os.path.join(root, fn)
             rel = os.path.relpath(full, directory).replace(os.sep, "/")
@@ -119,10 +136,16 @@ def cmd_pack(args):
                 entries.append((rel, full))
     entries.sort()
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+        sums = []
         for rel, full in entries:
             zf.write(full, rel)
+            with open(full, "rb") as f:
+                sums.append(f"{_sha256(f.read())}  {rel}")
+        zf.writestr(CHECKSUMS, "\n".join(sums) + "\n")
     with open(archive, "rb") as f:
         digest = _sha256(f.read())
+    with open(archive + ".sha256", "w", encoding="utf-8") as f:
+        f.write(f"{digest}  {os.path.basename(archive)}\n")
     print(f"created {archive}")
     print(f"sha256: {digest}")
 
@@ -164,9 +187,22 @@ def _download_github_zdlib(user, repo, version):
             release = json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             continue
-        for asset in release.get("assets", []):
-            if asset.get("name", "").endswith(".zdlib") and version in asset["name"]:
-                return _http_get(asset["browser_download_url"]), asset["name"]
+        assets = release.get("assets", [])
+        archive = next((a for a in assets
+                        if a.get("name", "").endswith(".zdlib") and version in a["name"]), None)
+        if archive is None:
+            continue
+        data = _http_get(archive["browser_download_url"])
+        sidecar = next((a for a in assets
+                        if a.get("name") == archive["name"] + ".sha256"), None)
+        if sidecar is not None:
+            try:
+                expected = _http_get(sidecar["browser_download_url"]).decode("utf-8").split()[0]
+            except (UnicodeDecodeError, IndexError):
+                _fail(f"invalid checksum file for '{archive['name']}'")
+            if _sha256(data) != expected:
+                _fail(f"checksum mismatch for '{archive['name']}'")
+        return data, archive["name"]
     _fail(f"no .zdlib asset found for github:{user}/{repo}@{version}")
 
 

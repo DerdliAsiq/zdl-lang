@@ -6,6 +6,7 @@ ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com
 
 ### Added
 - `import gui` köprüsü (`tkinter`): pencere, tuval çizimi ve widget'lar; CPython ve tek dosya paketinde çalışır
+- `.zdlib` bütünlüğü: `zdl pack` arşive `SHA256SUMS` ve yanında `.zdlib.sha256` yazar; kurulum/indirme bunları doğrular
 
 ## [0.6.0] — 2026-12-26
 

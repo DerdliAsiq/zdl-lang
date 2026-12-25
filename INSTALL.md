@@ -113,6 +113,10 @@ zdl list
 zdl remove json-tools
 ```
 
+`zdl pack` her arşivin içine `SHA256SUMS` (dosyaların özetleri) koyar ve yanında
+`<ad>-<sürüm>.zdlib.sha256` (arşivin özeti) üretir. Kurulumda iç özetler, GitHub
+indirmesinde varsa `.sha256` asset'i doğrulanır; değiştirilmiş arşiv reddedilir.
+
 Ayrıntılar: `SPEC.md` §11–12 ve `PLAN.md` kitabxana bölümü.
 
 ## 5. VS Code uzantısı
