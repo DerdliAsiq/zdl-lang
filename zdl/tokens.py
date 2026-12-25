@@ -94,14 +94,15 @@ class TokenType(Enum):
 
 
 class Token:
-    __slots__ = ("type", "value", "line", "col", "quote")
+    __slots__ = ("type", "value", "line", "col", "quote", "raw")
 
-    def __init__(self, type, value, line, col, quote=1):
+    def __init__(self, type, value, line, col, quote=1, raw=False):
         self.type = type
         self.value = value
         self.line = line
         self.col = col
         self.quote = quote  # string'in açılış tırnağı sayısı (1 veya 3)
+        self.raw = raw  # r"...": kaçış ve interpolation yok
 
     def __repr__(self):
         return f"Token({self.type.name}, {self.value!r}, {self.line}:{self.col})"

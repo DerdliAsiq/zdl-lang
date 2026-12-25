@@ -1,4 +1,4 @@
-from .tokens import Token, TokenType
+from .tokens import KEYWORDS, Token, TokenType
 from . import ast_nodes as ast
 from .errors import ZdlSyntaxError
 
@@ -34,6 +34,11 @@ def _split_format(text):
             return text[:i], text[i + 1:]
         i += 1
     return text, None
+
+
+def _literal_text(tok):
+    """Derleyici kaçışları çözer; ham metnin ters bölüleri buna karşı korunur."""
+    return tok.value.replace("\\", "\\\\") if tok.raw else tok.value
 
 
 class Parser:
@@ -724,7 +729,9 @@ class Parser:
                                  line=tok.line, col=tok.col)
             elif self.check(TokenType.DOT):
                 dot = self.advance()
-                name_tok = self.expect(TokenType.IDENT)
+                # Noktadan sonra anahtar kelime de isimdir: `regex.match(...)`
+                name_tok = (self.advance() if self.peek().value in KEYWORDS
+                            and not self.check(TokenType.STRING) else self.expect(TokenType.IDENT))
                 if self.check(TokenType.LPAREN):
                     self.advance()
                     args = self._parse_args()
@@ -893,8 +900,8 @@ class Parser:
         return tok.line + before.count("\n"), index - before.rfind("\n")
 
     def parse_string_token(self, tok, allow_interpolation=True):
-        content = tok.value
-        if not allow_interpolation or "{" not in content:
+        content = _literal_text(tok)
+        if tok.raw or not allow_interpolation or "{" not in content:
             return ast.StrLit(value=content, line=tok.line, col=tok.col)
         parts = []
         buf = []
@@ -1175,7 +1182,7 @@ class Parser:
         if tok.type == TokenType.STRING:
             self.advance()
             return ast.LiteralPattern(
-                value=ast.StrLit(value=tok.value, line=tok.line, col=tok.col),
+                value=ast.StrLit(value=_literal_text(tok), line=tok.line, col=tok.col),
                 line=tok.line, col=tok.col,
             )
         if tok.type == TokenType.TRUE:

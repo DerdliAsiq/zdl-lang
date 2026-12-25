@@ -119,7 +119,7 @@ Paketleme (Node.js gerekir) ve kurulum:
 cd vscode-extension
 npm ci
 npx @vscode/vsce package
-code --install-extension zdl-lang-0.4.0.vsix
+code --install-extension zdl-lang-0.6.0.vsix
 ```
 
 Hata gösterimi ve tamamlama için ZDL 0.3.0 veya yenisi gerekir (`zdl lsp`).

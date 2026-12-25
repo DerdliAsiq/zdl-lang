@@ -1,0 +1,21 @@
+# Sistem ve araç kütüphaneleri
+import options
+import commands
+import computer
+import pretty
+import colors
+import stopwatch
+import web
+
+let secenekler = options.Options("Örnek program")
+secenekler.argument("dosya", "okunacak dosya").option("tekrar", default=1, kind=int).flag("sessiz")
+print(secenekler.parse(["a.txt", "--tekrar", "3"]))
+
+let sonuc = commands.shell("echo merhaba")
+print(sonuc.ok, sonuc.output.strip(), computer.cpu_count > 0)
+
+pretty.show({"adlar": ["Ali", "Ece", "Can"], "sayilar": [1, 2, 3]}, width=30)
+colors.enable(false)
+print(colors.red("renksiz"), stopwatch.measure(fn(): sum(range(100)), times=5) >= 0)
+print(web.query({"ara": "a b"}), web.parse("https://ornek.com/yol?x=1")["query"])
+print("done")

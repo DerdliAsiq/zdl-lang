@@ -6,6 +6,18 @@
     "code": {
       "patterns": [
         { "name": "comment.line.number-sign.zdl", "match": "#.*$" },
+        {
+          "name": "string.quoted.raw.zdl",
+          "begin": "\\br(\"\"\"|''')",
+          "end": "\\1",
+          "patterns": [{ "match": "\\\\." }]
+        },
+        {
+          "name": "string.quoted.raw.zdl",
+          "begin": "\\br([\"'])",
+          "end": "\\1|$",
+          "patterns": [{ "match": "\\\\." }]
+        },
         { "include": "#string-triple-double" },
         { "include": "#string-triple-single" },
         { "include": "#string-double" },
@@ -42,7 +54,7 @@
         },
         {
           "name": "keyword.control.zdl",
-          "match": "\\b(if|elif|else|while|for|match|case|return|break|continue|import|from|as|try|catch|finally|throw|async|await|assert|del|with|pass)\\b"
+          "match": "(?<!\\.)\\b(if|elif|else|while|for|match|case|return|break|continue|import|from|as|try|catch|finally|throw|async|await|assert|del|with|pass)\\b"
         },
         { "name": "keyword.operator.word.zdl", "match": "\\b(and|or|not|in|is)\\b" },
         { "name": "storage.type.zdl", "match": "\\b(let|var|fn|class|property)\\b" },
