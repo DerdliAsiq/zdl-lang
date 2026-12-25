@@ -45,6 +45,36 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("1 | if true", str(errors[0]))
 
+    def test_scopes(self):
+        for source, name in (
+            ("fn f():\n    let y = 1\nprint(y)", "y"),
+            ("if true:\n    let y = 1\nprint(y)", "y"),
+            ("for i in 0..2:\n    print(i)\nprint(i)", "i"),
+            ("let a = [x for x in 0..3]\nprint(x)", "x"),
+            ("class A:\n    let k = 1\n    fn f(self):\n        return k", "k"),
+            ("fn f():\n    return self", "self"),
+            ("x = 5", "x"), ("a, b = 1, 2", "a"),
+            ("with open('a') as f:\n    print(f)\nprint(f)", "f"),
+            ("@yok\nfn f():\n    return 1", "yok"),
+            ("class A(Yok):\n    let k = 1", "Yok"),
+        ):
+            with self.subTest(source=source):
+                errors = check_source(source)
+                self.assertTrue(errors)
+                self.assertIn(f"'{name}' is not defined", str(errors[0]))
+        self.assertEqual(check_source(
+            "fn f(a, *r):\n    return g(a, *r)\nfn g(*x):\n    return x\n"
+            "class A:\n    class fn m(v):\n        return cls(v)\n"
+            "    property p:\n        get:\n            return self\n"
+            "        set(v):\n            self.q = v\n"
+            "match [1, 2]:\n    case [b, *t] if b > 0:\n        print(b, t)\n"
+            "try:\n    f(1)\ncatch ValueError as e:\n    print(e)\n"
+            "print([x + y for x in 0..2 for y in 0..x if y], {k: v for k, v in [(1, 2)]})\n"
+        ), [])
+
+    def test_deep_code_is_reported(self):
+        self.assertIn("nested too deeply", str(check_source("let x = " + "1 + " * 3000 + "1")[0]))
+
     def test_builtins_and_forward_functions_allowed(self):
         src = "f()\nfn f():\n    return math.sqrt(16)\n"
         self.assertEqual(check_source(src), [])
@@ -100,7 +130,7 @@ class CliCommandTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0)
         for cmd in ("run", "check", "test", "fmt", "pack", "add", "install"):
             self.assertIn(cmd, out.stdout)
-        self.assertIn("0.2.0", _cli("--version").stdout)
+        self.assertIn("0.3.0", _cli("--version").stdout)
 
     def test_run_command_and_shortcut(self):
         demo = os.path.join("..", "examples", "demo.zd") if False else os.path.join(ROOT, "examples", "demo.zd")

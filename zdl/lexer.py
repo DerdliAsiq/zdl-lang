@@ -194,6 +194,7 @@ class Lexer:
                 "}": TokenType.RBRACE,
                 ":": TokenType.COLON,
                 ",": TokenType.COMMA,
+                "@": TokenType.AT,
             }
             if ch in single:
                 self.tokens.append(Token(single[ch], ch, lineno, col))

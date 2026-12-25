@@ -8,7 +8,7 @@
 
 ZeroDay Club için eğitim amaçlı geliştirilmiş, Python'dan esinlenmiş programlama dili.
 
-[![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)]()
 [![Python](https://img.shields.io/badge/python-3.8%2B-yellow.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 [![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)]()
@@ -22,6 +22,7 @@ ZeroDay Club için eğitim amaçlı geliştirilmiş, Python'dan esinlenmiş prog
 - [Neden ZDL?](#neden-zdl)
 - [Kurulum](#kurulum)
 - [Hızlı Başlangıç](#hızlı-başlangıç)
+- [v0.3.0 — Yeni Özellikler](#v030--yeni-özellikler)
 - [v0.2.0 — Yeni Özellikler](#v020--yeni-özellikler)
 - [Dil Rehberi](#dil-rehberi)
 - [Standart Kütüphane](#standart-kütüphane)
@@ -169,6 +170,78 @@ Merhaba, ZeroDay!
 
 ---
 
+## v0.3.0 — Yeni Özellikler
+
+> `examples/phase21.zd` bu bölümdeki dil özelliklerini çalışır halde gösterir.
+
+### `with`
+
+Blok nasıl biterse bitsin (hata, `return`, `break`) `__exit__` çağrılır; dosya kapanır:
+
+```zdl
+with open("notlar.txt", "w") as f:
+    f.write("merhaba")
+
+class Kaynak:
+    fn __enter__(self):
+        return self
+    fn __exit__(self, tip, mesaj):   # hata yoksa ikisi de none
+        print("kapandı")
+```
+
+### `*args`
+
+```zdl
+fn topla(ilk, *kalan):       # kalan: liste
+    return ilk + sum(kalan)
+
+let sayilar = [1, 2, 3]
+print(topla(*sayilar))       # 6
+```
+
+### Dekoratörler
+
+`fn`, `class` ve metotlarda çalışır; alttaki dekoratör önce uygulanır:
+
+```zdl
+fn izle(f):
+    fn sarmal(*args):
+        print("çağrı {args}")
+        return f(*args)
+    return sarmal
+
+@izle
+fn ekle(a, b):
+    return a + b
+```
+
+### Çoklu Kalıtım
+
+Arama sırası Python'daki gibidir (C3). `class D(B, C):` için D, B, C, sonra ortak taban:
+
+```zdl
+class A:
+    fn ad(self):
+        return "A"
+class B(A):
+    fn ad(self):
+        return "B>" + super().ad()
+class C(A):
+    fn ad(self):
+        return "C>" + super().ad()
+class D(B, C):
+    let x = 1
+
+print(D().ad())              # B>C>A
+```
+
+### Araçlar
+
+- `zdl check` artık kapsamları tanır: bloğun dışında kullanılan yerel ismi bulur
+- `zdl lsp` ve [VS Code uzantısı](INSTALL.md): yazarken hata, tamamlama, tanıma gitme
+
+---
+
 ## v0.2.0 — Yeni Özellikler
 
 > `examples/phase11.zd` – `examples/phase20.zd` bu bölümdeki tüm özellikleri
@@ -212,7 +285,7 @@ let matris = [[x * y for y in 0..3] for x in 0..3]
 
 ### Kalıtım ve `super()`
 
-Tekli kalıtım desteklenir; çoklu kalıtım v0.3'e ertelendi.
+Çoklu kalıtım için bkz. [v0.3.0](#v030--yeni-özellikler).
 
 ```zdl
 class Hayvan:
@@ -1394,7 +1467,7 @@ zdl
 ```
 
 ```
-ZDL 0.2.0 — ZeroDay Language
+ZDL 0.3.0 — ZeroDay Language
 Etkileşimli kabuk. Çıkış için .quit veya Ctrl+D
 
 >>> let x = 5
@@ -1439,6 +1512,7 @@ Aynı `Evaluator` tüm oturum boyunca yaşar — `let`, `fn`, `class` tanımlar�
 | `zdl check file.zd...` | Çalıştırmadan sözdizimi + tanımsız isim kontrolü |
 | `zdl test [path]` | `unittest` + `.zd` test dosyalarını çalıştır |
 | `zdl fmt file.zd [--check]` | Girintiyi 4 boşluğa normalize et |
+| `zdl lsp` | Editörler için dil sunucusu (stdio) |
 | `zdl pack <dir>` | `.zdlib` ZIP paketi oluştur |
 | `zdl add github:user/repo@1.2.0` | Sabit sürümden paket ekle (`zdl.lock` + SHA256) |
 | `zdl install` / `remove` / `list` / `publish` | Bağımlılık yönetimi |
@@ -1627,8 +1701,14 @@ zdl-lang/
 │   ├── repl.py             # Etkileşimli kabuk
 │   ├── cli.py              # Komut satırı arayüzü
 │   ├── stdlib.py           # open, os, sys, json (v0.2.0)
+│   ├── checker.py          # Kapsam analizi (`zdl check`)
+│   ├── formatter.py        # `zdl fmt`
+│   ├── lsp.py              # Dil sunucusu (`zdl lsp`)
+│   ├── packages.py         # `.zdlib` paket yöneticisi
+│   ├── project.py          # Proje kökü
+│   ├── toml_lite.py        # zdl.toml okuma/yazma
 │   └── __main__.py         # `python -m zdl` için
-├── examples/               # Örnek .zd dosyaları (phase2–20, utils.zd)
+├── examples/               # Örnek .zd dosyaları (phase2–21, utils.zd)
 ├── tests/                  # unittest regresyon paketi
 ├── scripts/build.py        # PyInstaller derleme betiği
 ├── vscode-extension/       # VS Code uzantısı (kurulum: INSTALL.md §5)
@@ -1734,8 +1814,8 @@ ise builtin olarak hazırdır.
 
 ### Kalıtım var mı?
 
-**Evet (v0.2.0).** `class B(A):` ve `super()` desteklenir; çoklu kalıtım
-v0.3'e ertelendi.
+**Evet.** `class B(A):`, `super()` ve v0.3.0'dan beri çoklu kalıtım
+(`class D(B, C):`) desteklenir.
 
 ### `ZdlRuntimeError` neden yakalanmıyor?
 
@@ -1790,7 +1870,7 @@ Evet! Bkz. [Katkı](#katkı).
 - ✅ REPL, CLI
 - ✅ `pyproject.toml`, `pip install -e .`
 
-### v0.2.0 (mevcut)
+### v0.2.0
 
 - ✅ `import` / modül sistemi (`from`, `as`, paket, önbellek, döngü koruması)
 - ✅ Kalıtım (`class B(A):`) ve `super()`
@@ -1804,11 +1884,17 @@ Evet! Bkz. [Katkı](#katkı).
 - ✅ Dosya I/O (`open`)
 - ✅ Daha iyi hata mesajları (kaynak satırı, işaretçi, yakın isim önerisi)
 
-### v0.3.0 (fikir)
+### v0.3.0 (mevcut)
+
+- ✅ `with`, `*args`, dekoratörler, çoklu kalıtım
+- ✅ `zdl run` / `check` / `test` / `fmt` ve `.zdlib` paket yöneticisi
+- ✅ Dil sunucusu (`zdl lsp`) ve VS Code uzantısı
+- ✅ Python gerektirmeyen tek dosyalık paket
+
+### v0.4.0 (plan)
 
 - ⬜ `async` / `await`
 - ⬜ Generators (`yield`)
-- ⬜ Decorators (`@foo`)
 - ⬜ Type hints
 - ⬜ Bytecode compilation
 - ⬜ ZDL için yerleşik test framework'ü (`tests/` altında Python `unittest` regresyon paketi mevcut)
@@ -1816,8 +1902,6 @@ Evet! Bkz. [Katkı](#katkı).
 ### Uzun Vadeli
 
 - ⬜ JIT (Rust/C ile)
-- ⬜ Package manager (`zdlpkg`)
-- ⬜ Dil sunucusu (LSP)
 - ⬜ Web playground
 
 ---
@@ -1887,7 +1971,7 @@ MIT Lisansı — detaylar için `LICENSE` dosyasına bakın.
 
 <div align="center">
 
-**ZDL v0.2.0** — ZeroDay Language
+**ZDL v0.3.0** — ZeroDay Language
 
 _"Python kadar okunaklı, biraz daha dürüst, biraz daha güçlü."_
 

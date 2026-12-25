@@ -1,6 +1,34 @@
 const os = require("os");
 const path = require("path");
 const vscode = require("vscode");
+const { LanguageClient } = require("vscode-languageclient/node");
+
+let client;
+
+async function startServer() {
+  if (!vscode.workspace.isTrusted) return;
+  await stopServer();
+  const command = vscode.workspace.getConfiguration("zdl").get("executable");
+  // cwd ev dizini: Windows, çalışma klasöründeki sahte bir zdl.exe'yi seçmesin
+  const current = new LanguageClient("zdl", "ZDL",
+    { command, args: ["lsp"], options: { cwd: os.homedir() } },
+    { documentSelector: [{ language: "zdl" }] });
+  client = current;
+  try {
+    await current.start();
+  } catch {
+    if (client === current) client = undefined;
+    vscode.window.showWarningMessage(
+      `ZDL dil sunucusu başlatılamadı: "${command}". ` +
+      "ZDL 0.3.0 veya yenisi kurulu mu? Yolunu zdl.executable ayarına yazın.");
+  }
+}
+
+async function stopServer() {
+  const old = client;
+  client = undefined;
+  await old?.stop().catch(() => {});
+}
 
 async function run() {
   const doc = vscode.window.activeTextEditor?.document;
@@ -31,5 +59,17 @@ async function run() {
 }
 
 exports.activate = (context) => {
-  context.subscriptions.push(vscode.commands.registerCommand("zdl.run", run));
+  // Yeniden başlatmalar üst üste binmesin
+  let queue = Promise.resolve();
+  const restart = () => (queue = queue.then(startServer));
+  context.subscriptions.push(
+    vscode.commands.registerCommand("zdl.run", run),
+    vscode.workspace.onDidGrantWorkspaceTrust(restart),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("zdl.executable")) restart();
+    }),
+  );
+  restart(); // beklenmez: sunucu yoksa da "Çalıştır" komutu kullanılabilir
 };
+
+exports.deactivate = stopServer;

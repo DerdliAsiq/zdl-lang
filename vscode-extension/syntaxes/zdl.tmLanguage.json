@@ -40,7 +40,7 @@
         },
         {
           "name": "keyword.control.zdl",
-          "match": "\\b(if|elif|else|while|for|match|case|return|break|continue|import|from|as|try|catch|finally|throw|async|await|assert|del)\\b"
+          "match": "\\b(if|elif|else|while|for|match|case|return|break|continue|import|from|as|try|catch|finally|throw|async|await|assert|del|with)\\b"
         },
         { "name": "keyword.operator.word.zdl", "match": "\\b(and|or|not|in)\\b" },
         { "name": "storage.type.zdl", "match": "\\b(let|var|fn|class|property)\\b" },
@@ -55,6 +55,7 @@
           "name": "support.class.exception.zdl",
           "match": "\\b(ValueError|TypeError|RuntimeError|KeyError|IndexError|ZeroDivisionError|RangeError|AssertionError)\\b"
         },
+        { "name": "punctuation.decorator.zdl", "match": "@" },
         { "name": "constant.numeric.zdl", "match": "\\b\\d+(\\.\\d+)?\\b" },
         { "name": "entity.name.function.call.zdl", "match": "[\\p{L}_][\\p{L}\\p{N}_]*(?=\\()" },
         { "name": "variable.other.zdl", "match": "[\\p{L}_][\\p{L}\\p{N}_]*" },

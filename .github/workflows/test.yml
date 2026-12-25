@@ -23,3 +23,46 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: python main.py check examples/*.zd
       - run: python main.py fmt --check examples/*.zd
+
+  # Python gerektirmeyen tek dosyalık paket; "Artifacts" bölümünden indirilir
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ".[build]"
+      - run: python scripts/build.py
+      - name: Python olmadan dene
+        run: PATH=/yok ./dist/zdl run examples/phase21.zd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zdl-${{ runner.os }}
+          path: dist/zdl*
+
+  extension:
+    needs: test
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: vscode-extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx --yes @vscode/vsce package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vscode-extension
+          path: vscode-extension/*.vsix

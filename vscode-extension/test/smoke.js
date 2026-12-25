@@ -36,6 +36,25 @@ exports.run = async () => {
       "executable", process.env.ZDL_EXE, vscode.ConfigurationTarget.Global);
     assert.strictEqual(await runActive(), 7);
 
+    // Dil sunucusu: hata gösterimi, tamamlama, tanıma gitme, biçimlendirme
+    const lsp = await vscode.workspace.openTextDocument({
+      language: "zdl", content: "let sayi = 1\nif true:\n  print(sayi)\nprint(yok)\n" });
+    await vscode.window.showTextDocument(lsp);
+    const problems = () => vscode.languages.getDiagnostics(lsp.uri);
+    for (let i = 0; i < 100 && !problems().length; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.deepStrictEqual(problems().map((d) => [d.range.start.line, d.source]), [[3, "zdl"]]);
+    const at = new vscode.Position(2, 9);
+    const query = (command, ...args) =>
+      vscode.commands.executeCommand(`vscode.execute${command}`, lsp.uri, ...args);
+    const items = (await query("CompletionItemProvider", at)).items.map((i) => i.label);
+    assert.ok(items.includes("sayi") && items.includes("math"));
+    const [target] = await query("DefinitionProvider", at);
+    assert.strictEqual((target.targetRange ?? target.range).start.line, 0);
+    const edits = await query("FormatDocumentProvider", { tabSize: 4, insertSpaces: true });
+    assert.ok(edits.length > 0);
+
     // Tırnak içeren ad komut çalıştıramamalı
     const evil = path.join(dir, "a';touch kacti;'.zd");
     fs.writeFileSync(evil, "sys.exit(5)\n");

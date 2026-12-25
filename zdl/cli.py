@@ -18,6 +18,7 @@ Commands:
   zdl check <file.zd>...    Check syntax and undefined names without running
   zdl test [path]           Run project tests (unittest + .zd test files)
   zdl fmt <file.zd>...      Format source (--check to verify without writing)
+  zdl lsp                   Start the language server (stdio, for editors)
   zdl pack <dir>            Create a .zdlib package
   zdl add github:u/r@1.2.0  Install a fixed library version
   zdl install / remove / list / publish   Manage .zdlib dependencies
@@ -181,6 +182,11 @@ def _cmd_test(args):
 
 
 def main():
+    if os.name == "nt":
+        # Yönlendirilmiş çıktı yerel kod sayfasını kullanır ve ş, ğ gibi harflerde çöker
+        for stream in (sys.stdout, sys.stderr):
+            if not stream.isatty():
+                stream.reconfigure(encoding="utf-8")
     args = sys.argv[1:]
 
     if not args:
@@ -206,6 +212,10 @@ def main():
     if cmd == "fmt":
         _cmd_fmt(args[1:])
         return
+
+    if cmd == "lsp":
+        from . import lsp
+        sys.exit(lsp.main())
 
     # Kitabxana komutları (zdl/packages.py)
     from . import packages

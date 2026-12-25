@@ -4,7 +4,15 @@ ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-25
+
 ### Added
+- `with expr as ad:` ve `__enter__` / `__exit__`; `open()` dosyaları destekler
+- `*args`: tanımda `fn f(a, *kalan)`, çağrıda `f(*liste)`
+- Dekoratörler: `fn`, `class` ve metotlarda `@ad`, `@ad(args)`, `@obj.metot`
+- Çoklu kalıtım (`class D(B, C):`), C3 sıralaması ve iş birlikçi `super()`
+- `zdl lsp`: hata gösterimi, tamamlama, tanıma gitme, üzerine gelince bilgi, biçimlendirme;
+  VS Code uzantısı bunu kullanır
 - `SPEC.md` — yazılı ZDL dil şartnamesi (sözcük bilgisi, tipler, öncelik,
   kapsam, OOP, hata ve modül kuralları, CLI)
 - CLI alt komutları: `zdl run`, `zdl check`, `zdl test`, `zdl fmt`
@@ -19,6 +27,9 @@ ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com
   `ZDL: Dosyayı Çalıştır` komutu ve `zdl.executable` ayarı
 
 ### Changed
+- `with` ayrılmış anahtar kelimedir; bu adı taşıyan değişkenler yeniden adlandırılmalıdır
+- `zdl check` kapsamları tanır: bloğun dışında kullanılan yerel isimleri ve tanımsız
+  değişkene atamayı bildirir
 - Her deyim ayrı satırda olmalıdır; `let x = 1 let y = 2` artık sözdizimi hatasıdır
 - Fonksiyon dışında `return`, döngü dışında `break` / `continue` sözdizimi hatasıdır
 - `import pack.utils` artık `pack` adına paketi bağlar: `pack.utils.ad`
@@ -27,6 +38,9 @@ ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com
 - Lexer hataları İngilizcedir; satır ve sütun taşır
 
 ### Fixed
+- `import m` sonrası `m.Sinif()` çağrılabilir
+- `super()`, lambda ve iç fonksiyonlarda doğru sınıfı bulur
+- Windows'ta dosyaya yönlendirilen çıktı Türkçe karakterlerde çökmez (UTF-8)
 - Ham Python hataları (`-"a"`, `{[1]: 2}`, `[1,2][::0]`, sonsuz özyineleme) kullanıcıya sızmaz
 - Modül içindeki hatalar modülün dosya adını ve satırını gösterir
 - `"{isim}"` içindeki hatalar gerçek satır ve sütunu gösterir; `"{a b}"` hata verir

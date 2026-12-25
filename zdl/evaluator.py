@@ -1,3 +1,4 @@
+import copy
 import os
 import sys
 
@@ -91,16 +92,18 @@ class Environment:
 
 
 class Function:
-    def __init__(self, name, params, body, closure, evaluator, defining_class=None,
-                 is_static=False, is_classmethod=False):
+    def __init__(self, name, params, body, closure, evaluator, rest=None,
+                 defining_class=None, is_static=False, is_classmethod=False):
         self.name = name
         self.params = params
+        self.rest = rest  # `*args` adı
         self.body = body
         self.closure = closure
         self.evaluator = evaluator  # tanımlayan dosyanın evaluator'ı
         self.defining_class = defining_class
         self.is_static = is_static
         self.is_classmethod = is_classmethod
+        self.passes_cls = params[:1] == ["cls"]
 
     def __repr__(self):
         return f"<fn {self.name or '<lambda>'}()>"
@@ -142,30 +145,48 @@ class ErrorClass:
         return f"<error class {self.name}>"
 
 
+def _c3_mro(cls, bases):
+    """C3 sıralaması: alt sınıf üsttekinden, soldaki taban sağdakinden önce gelir."""
+    mro = [cls]
+    seqs = [list(base.mro) for base in bases] + [list(bases)]
+    while any(seqs):
+        seqs = [seq for seq in seqs if seq]
+        head = next((seq[0] for seq in seqs
+                     if not any(seq[0] in other[1:] for other in seqs)), None)
+        if head is None:
+            raise ZdlRuntimeError(
+                f"Cannot create a consistent method resolution order for class '{cls.name}'")
+        mro.append(head)
+        for seq in seqs:
+            if seq[0] is head:
+                del seq[0]
+    return mro
+
+
 class Class:
     def __init__(self, name, bases, body, closure, evaluator):
         self.name = name
         self.bases = bases
         self.closure = closure
         self.evaluator = evaluator
-        self.mro = [self]
-        for base in bases:
-            self.mro.extend(base.mro)
+        self.mro = _c3_mro(self, bases)
         self.methods = {}
         self.class_attrs = {}
         self.properties = {}
-        for base in reversed(bases):
-            self.methods.update(base.methods)
-            self.class_attrs.update(base.class_attrs)
-            self.properties.update(base.properties)
         for stmt in body:
             if isinstance(stmt, ast.FnDef):
+                params = stmt.params
+                if stmt.decorators and stmt.is_classmethod and params[:1] != ["cls"]:
+                    # Sarmalayıcı `cls`'yi ancak argüman olarak iletebilir
+                    params = ["cls"] + params
                 fn = Function(
-                    stmt.name, stmt.params, stmt.body, closure, evaluator,
+                    stmt.name, params, stmt.body, closure, evaluator, rest=stmt.rest,
                     defining_class=self,
                     is_static=stmt.is_static,
                     is_classmethod=stmt.is_classmethod,
                 )
+                if stmt.decorators:
+                    fn = evaluator._decorate_method(stmt, fn, closure)
                 self.methods[stmt.name] = fn
             elif isinstance(stmt, (ast.LetStmt, ast.VarStmt)):
                 value = evaluator.eval_expr(stmt.value, closure)
@@ -476,7 +497,6 @@ class Evaluator:
                 default_paths.append(meipass)
         self.module_loader = module_loader or ModuleLoader(search_paths or default_paths)
         self.argv = argv if argv is not None else []
-        self._current_class_stack = []
         self._install_builtins()
 
     def _install_builtins(self):
@@ -707,7 +727,7 @@ class Evaluator:
         if isinstance(fn, BoundMethod):
             return self._call_function(fn.fn, [fn.target] + args, line, col)
         if isinstance(fn, BoundClassMethod):
-            if fn.fn.params and fn.fn.params[0] == "cls":
+            if fn.fn.passes_cls:
                 return self._call_function(fn.fn, [fn.cls] + args, line, col)
             return self._call_function(fn.fn, args, line, col,
                                        implicit_cls=fn.cls)
@@ -722,35 +742,35 @@ class Evaluator:
             if fn.evaluator is not self:
                 # Hatalar fonksiyonun tanımlandığı dosyayı göstersin
                 return fn.evaluator._call_function(fn, args, line, col, implicit_cls)
-            if len(args) != len(fn.params):
+            count = len(fn.params)
+            if len(args) < count or (len(args) > count and fn.rest is None):
                 raise ZdlRuntimeError(
                     f"{fn.name or '<lambda>'}() takes "
-                    f"{len(fn.params)} arguments, got {len(args)}",
+                    f"{'at least ' if fn.rest else ''}{count} arguments, got {len(args)}",
                     line, col,
                 )
             call_env = Environment(parent=fn.closure)
             for name, val in zip(fn.params, args):
                 call_env.define(name, val, mutable=True)
+            if fn.rest is not None:
+                call_env.define(fn.rest, args[count:], mutable=True)
             if implicit_cls is not None:
                 call_env.define("cls", implicit_cls, mutable=False)
             if fn.defining_class is not None:
-                self._current_class_stack.append(fn.defining_class)
+                # super() için; adı ZDL kodundan yazılamaz
+                call_env.define("<class>", fn.defining_class, mutable=False)
             try:
-                try:
-                    for stmt in fn.body:
-                        self.exec_stmt(stmt, call_env)
-                except ReturnSignal as r:
-                    return r.value
-                except ZdlError as e:
-                    self._attach_source(e, stmt)
-                    raise
-                except RecursionError:
-                    raise ZdlRuntimeError("maximum recursion depth exceeded",
-                                          line, col) from None
-                return None
-            finally:
-                if fn.defining_class is not None:
-                    self._current_class_stack.pop()
+                for stmt in fn.body:
+                    self.exec_stmt(stmt, call_env)
+            except ReturnSignal as r:
+                return r.value
+            except ZdlError as e:
+                self._attach_source(e, stmt)
+                raise
+            except RecursionError:
+                raise ZdlRuntimeError("maximum recursion depth exceeded",
+                                      line, col) from None
+            return None
         raise ZdlRuntimeError(f"'{fn}' is not callable", line, col)
 
     def _bind_method(self, target, name, method):
@@ -788,12 +808,14 @@ class Evaluator:
                 if name in cls.methods:
                     return self._call_function(cls.methods[name],
                                                [target.instance] + args, line, col)
+            if name == "__init__" and not args:
+                return None  # zincirin sonu: ortak bir kök sınıf yok
             raise ZdlRuntimeError(f"super() has no method '{name}'", line, col)
         if isinstance(target, Module):
             if name in target.attrs:
                 fn = target.attrs[name]
-                if self._is_callable(fn):
-                    return self._call_function(fn, args, line, col)
+                if self._is_callable(fn) or isinstance(fn, (Class, ErrorClass)):
+                    return self._call_value(fn, args, line, col)
                 if callable(fn):
                     try:
                         return fn(args)
@@ -939,7 +961,9 @@ class Evaluator:
                     f"{type(e).__name__}: {e}", stmt.line, stmt.col,
                 )
         elif isinstance(stmt, ast.FnDef):
-            fn = Function(stmt.name, stmt.params, stmt.body, env, self)
+            fn = Function(stmt.name, stmt.params, stmt.body, env, self, rest=stmt.rest)
+            if stmt.decorators:
+                fn = self._decorate(stmt, fn, env)
             env.define(stmt.name, fn, mutable=False)
         elif isinstance(stmt, ast.ReturnStmt):
             val = None if stmt.value is None else self.eval_expr(stmt.value, env)
@@ -952,6 +976,8 @@ class Evaluator:
             self._exec_while(stmt, env)
         elif isinstance(stmt, ast.ForStmt):
             self._exec_for(stmt, env)
+        elif isinstance(stmt, ast.WithStmt):
+            self._exec_with(stmt, env)
         elif isinstance(stmt, ast.BreakStmt):
             raise BreakSignal()
         elif isinstance(stmt, ast.ContinueStmt):
@@ -1227,12 +1253,48 @@ class Evaluator:
             if stmt.finally_body is not None:
                 self.exec_block(stmt.finally_body, Environment(parent=env))
 
-    def _exec_class(self, stmt, env):
-        if len(stmt.bases) > 1:
+    def _exec_with(self, stmt, env):
+        ctx = self.eval_expr(stmt.expr, env)
+        if isinstance(ctx, Instance) and ctx.cls.lookup_method("__exit__") is None:
+            raise ZdlRuntimeError(f"'{ctx.cls.name}' has no method '__exit__'",
+                                  stmt.line, stmt.col)
+        value = self._invoke_method(ctx, "__enter__", [], stmt.line, stmt.col)
+        block_env = Environment(parent=env)
+        if stmt.name is not None:
+            block_env.define(stmt.name, value, mutable=True)
+        error = [None, None]
+        try:
+            self.exec_block(stmt.body, block_env)
+        except ZdlThrowable as e:
+            error = [e.type_name, e.message]
+            raise
+        except ZdlError as e:
+            error = ["RuntimeError", e.msg]
+            raise
+        finally:
+            self._invoke_method(ctx, "__exit__", error, stmt.line, stmt.col)
+
+    def _decorate(self, stmt, value, env):
+        """Dekoratörleri yukarıdan aşağı değerlendirir, aşağıdan yukarı uygular."""
+        fns = [self.eval_expr(d, env) for d in stmt.decorators]
+        for node, fn in zip(reversed(stmt.decorators), reversed(fns)):
+            value = self._call_value(fn, [value], node.line, node.col)
+        return value
+
+    def _decorate_method(self, stmt, fn, env):
+        result = self._decorate(stmt, fn, env)
+        if not isinstance(result, Function):
             raise ZdlRuntimeError(
-                "Multiple inheritance is not supported in v0.2.0",
-                stmt.line, stmt.col,
-            )
+                f"decorator of method '{stmt.name}' must return a function",
+                stmt.line, stmt.col)
+        # Kopya: dekoratör aynı fonksiyonu başka yerde de kullanıyor olabilir
+        result = copy.copy(result)
+        result.is_static = fn.is_static
+        result.is_classmethod = fn.is_classmethod
+        result.passes_cls = fn.passes_cls
+        return result
+
+    def _exec_class(self, stmt, env):
         bases = []
         for base_name in stmt.bases:
             base = env.get(base_name, stmt.line, stmt.col)
@@ -1243,6 +1305,8 @@ class Evaluator:
                 )
             bases.append(base)
         cls = Class(stmt.name, bases, stmt.body, env, self)
+        if stmt.decorators:
+            cls = self._decorate(stmt, cls, env)
         env.define(stmt.name, cls, mutable=False)
 
     def _call_property_setter(self, instance, prop, value, line, col):
@@ -1257,9 +1321,7 @@ class Evaluator:
         self._call_function(fn, [instance, value], line, col)
 
     def _property_owner(self, instance, prop):
-        """Property'yi tanımlayan sınıf (alt sınıflar kopyasını taşır)."""
-        return next(c for c in reversed(instance.cls.mro)
-                    if c.properties.get(prop.name) is prop)
+        return next(c for c in instance.cls.mro if c.properties.get(prop.name) is prop)
 
     def _property_value(self, instance, prop, line, col):
         if prop.getter is None:
@@ -1366,19 +1428,20 @@ class Evaluator:
                 result[key] = self.eval_expr(expr.value, e)
             return result
         if isinstance(expr, ast.SuperExpr):
-            if not self._current_class_stack:
+            try:
+                current = env.get("<class>")
+            except ZdlRuntimeError:
                 raise ZdlRuntimeError(
                     "super() outside method", expr.line, expr.col,
                 )
             try:
-                instance = env.get("self", expr.line, expr.col)
-            except ZdlRuntimeError:
+                instance = env.get("self")
+                mro = instance.cls.mro
+                return Super(instance, mro[mro.index(current) + 1:])
+            except (ZdlRuntimeError, AttributeError, ValueError):
                 raise ZdlRuntimeError(
                     "super() requires 'self'", expr.line, expr.col,
                 )
-            current = self._current_class_stack[-1]
-            idx = current.mro.index(current)
-            return Super(instance, current.mro[idx + 1:])
         if isinstance(expr, ast.Slice):
             start = None if expr.start is None else self.eval_expr(expr.start, env)
             stop = None if expr.stop is None else self.eval_expr(expr.stop, env)
@@ -1398,11 +1461,13 @@ class Evaluator:
         if isinstance(expr, ast.UnaryOp):
             return self._eval_unaryop(expr, env)
         if isinstance(expr, ast.Call):
-            return self._eval_call(expr, env)
+            callee = self.eval_expr(expr.callee, env)
+            return self._call_value(callee, self._eval_args(expr.args, env),
+                                    expr.line, expr.col)
         if isinstance(expr, ast.MethodCall):
             target = self.eval_expr(expr.target, env)
-            args = [self.eval_expr(a, env) for a in expr.args]
-            return self._invoke_method(target, expr.name, args,
+            return self._invoke_method(target, expr.name,
+                                       self._eval_args(expr.args, env),
                                        expr.line, expr.col)
         if isinstance(expr, ast.Index):
             target = self.eval_expr(expr.target, env)
@@ -1465,7 +1530,7 @@ class Evaluator:
         if isinstance(expr, ast.Lambda):
             return Function(None, expr.params,
                             [ast.ReturnStmt(value=expr.body, line=expr.line,
-                                            col=expr.col)], env, self)
+                                            col=expr.col)], env, self, rest=expr.rest)
         raise ZdlRuntimeError(f"Unknown expression: {type(expr).__name__}")
 
     def _check_key(self, key, node):
@@ -1615,9 +1680,21 @@ class Evaluator:
             return not self._truthy(v)
         raise ZdlRuntimeError(f"Unknown unary operator: {expr.op}")
 
-    def _eval_call(self, expr, env):
-        callee = self.eval_expr(expr.callee, env)
-        args = [self.eval_expr(a, env) for a in expr.args]
+    def _eval_args(self, nodes, env):
+        args = []
+        for node in nodes:
+            if isinstance(node, ast.Spread):
+                value = self.eval_expr(node.value, env)
+                try:
+                    args.extend(value)
+                except TypeError:
+                    raise ZdlRuntimeError(f"'{self._to_string(value)}' is not iterable",
+                                          node.line, node.col)
+            else:
+                args.append(self.eval_expr(node, env))
+        return args
+
+    def _call_value(self, callee, args, line, col):
         if isinstance(callee, BuiltinFunction):
             try:
                 return callee.fn(args)
@@ -1625,7 +1702,7 @@ class Evaluator:
                 raise
             except Exception as e:
                 raise ZdlRuntimeError(f"{type(e).__name__}: {e}",
-                                       expr.line, expr.col)
+                                       line, col)
         if isinstance(callee, ErrorClass):
             if len(args) == 0:
                 message = ""
@@ -1634,21 +1711,21 @@ class Evaluator:
             else:
                 raise ZdlRuntimeError(
                     f"{callee.name}() takes at most 1 argument",
-                    expr.line, expr.col,
+                    line, col,
                 )
             return ZdlThrowable(callee.name, message)
         if isinstance(callee, (BoundMethod, BoundClassMethod)):
-            return self._call_function(callee, args, expr.line, expr.col)
+            return self._call_function(callee, args, line, col)
         if isinstance(callee, Class):
             instance = Instance(callee)
             init = callee.lookup_method("__init__")
             if init is not None:
                 self._call_function(init, [instance] + args,
-                                    expr.line, expr.col)
+                                    line, col)
             elif args:
                 raise ZdlRuntimeError(
                     f"{callee.name}() takes 0 arguments, got {len(args)}",
-                    expr.line, expr.col,
+                    line, col,
                 )
             return instance
-        return self._call_function(callee, args, expr.line, expr.col)
+        return self._call_function(callee, args, line, col)

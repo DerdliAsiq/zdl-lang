@@ -18,6 +18,8 @@ class ZdlFile:
             "readlines": self._readlines,
             "write": self._write,
             "close": self._close,
+            "__enter__": lambda args, line=None, col=None: self,
+            "__exit__": lambda args, line=None, col=None: self.handle.close(),
         }
 
     def _check_open(self, name):

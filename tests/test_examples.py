@@ -50,6 +50,8 @@ class ExampleFileTests(unittest.TestCase):
                        '{"a": [1, true, null]}', "42", "done"],
         "phase19.zd": ["hello + 5", "done"],
         "phase20.zd": ["5", "Kalem: 10", "done"],
+        "phase21.zd": ["kapat db ValueError\nyakalandı: bozuk\nmerhaba\n6 10 11",
+                       "çağrı [1, 2]\n30\nD>B>C>A\ndone"],
         "utils.zd": [],
     }
 
@@ -239,6 +241,10 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(self._run(
             "from m import A\nclass B(A):\n    let k = 1\nprint(B().p)"), "7\n")
 
+    def test_class_called_through_module(self):
+        self._write("m.zd", "class A:\n    fn __init__(self, x):\n        self.x = x\n")
+        self.assertEqual(self._run("import m\nprint(m.A(3).x)"), "3\n")
+
     def test_dotted_import(self):
         self._write("ns/a.zd", "let A = 1\n")
         self._write("ns/b.zd", "let B = 2\n")
@@ -256,6 +262,97 @@ class ModuleTests(unittest.TestCase):
             f.write(b"\xff\xfe")
         with self.assertRaisesRegex(ZdlRuntimeError, "cannot read module"):
             self._run("import bin")
+
+
+class V03FeatureTests(unittest.TestCase):
+    CTX = ("class K:\n    fn __enter__(self):\n        return 5\n"
+           "    fn __exit__(self, tip, mesaj):\n        print('exit', tip, mesaj)\n")
+
+    def _fails(self, source, text, cls=ZdlRuntimeError):
+        with self.assertRaises(cls) as ctx:
+            run_zdl(source)
+        self.assertIn(text, str(ctx.exception))
+
+    def test_with_always_exits(self):
+        out = run_zdl(self.CTX + (
+            "fn f():\n    with K() as x:\n        return x\n"
+            "print(f())\n"
+            "for i in 0..3:\n    with K():\n        if i == 0:\n            continue\n"
+            "        break\n"
+            "try:\n    with K():\n        throw ValueError('v')\ncatch:\n    print('c')\n"))
+        self.assertEqual(out, "exit none none\n5\nexit none none\nexit none none\n"
+                              "exit ValueError v\nc\n")
+        buf = StringIO()
+        with redirect_stdout(buf), self.assertRaises(ZdlRuntimeError):
+            Evaluator().run(Parser(Lexer(self.CTX + "with K():\n    1 / 0").tokenize())
+                            .parse_program())
+        self.assertIn("exit RuntimeError", buf.getvalue())
+
+    def test_with_requires_protocol(self):
+        self._fails("with 5 as x:\n    print(x)", "no methods")
+        self._fails("class A:\n    fn __enter__(self):\n        print('girdi')\n"
+                    "with A():\n    print(1)", "no method '__exit__'")
+
+    def test_with_closes_file(self):
+        with tempfile.TemporaryDirectory() as base:
+            path = os.path.join(base, "a.txt").replace("\\", "/")
+            self._fails(f"let p = '{path}'\nlet f = open(p, 'w')\nwith f:\n    f.write('x')\n"
+                        "f.write('y')", "closed file")
+
+    def test_rest_and_spread(self):
+        out = run_zdl(
+            "fn f(a, *b):\n    return [a, b]\n"
+            "class C:\n    fn m(self, *b):\n        return b\n"
+            "let g = fn(*x): len(x)\n"
+            "print(f(1), f(1, 2, 3), f(*[1, 2], 3), C().m(1, *(2, 3)), g(*0..4))\n"
+            "print(1 |> f(*[2, 3]))\n")
+        self.assertEqual(out, "[1, []] [1, [2, 3]] [1, [2, 3]] [1, 2, 3] 4\n[1, [2, 3]]\n")
+        self._fails("fn f(a, *b):\n    return a\nf()", "at least 1 arguments")
+        self._fails("print(*5)", "not iterable")
+        self._fails("fn f(*a, b):\n    return a", "Expected RPAREN", ZdlSyntaxError)
+
+    def test_decorators(self):
+        out = run_zdl(
+            "fn w(tag):\n    return fn(f): fn(*a): [tag, f(*a)]\n"
+            "@w('dis')\n@w('ic')\nfn f(x):\n    return x\n"
+            "print(f(1))\n"
+            "class C:\n"
+            "    fn __init__(self):\n        self.v = 7\n"
+            "    @w('m')\n    fn m(self, x):\n        return self.v + x\n"
+            "    @w('s')\n    static fn s(x):\n        return x\n"
+            "    @w('c')\n    class fn c(x):\n        return [cls, x]\n"
+            "    @w('c2')\n    pub class fn c2(cls, x):\n        return [cls, x]\n"
+            "print(C().m(1), C.s(2), C.c(3), C().c2(4))\n"
+            "fn kaydet(k):\n    print('kayıt', k)\n    return k\n"
+            "@kaydet\nclass D:\n    let a = 1\n"
+            "print(D.a)\n")
+        self.assertEqual(out, "['dis', ['ic', 1]]\n['m', 8] ['s', 2] ['c', [<class C>, 3]] "
+                              "['c2', [<class C>, 4]]\nkayıt <class D>\n1\n")
+        self._fails("@f\nlet x = 1", "followed by 'fn' or 'class'", ZdlSyntaxError)
+        self._fails("@5\nfn f():\n    return 1", "name or a call", ZdlSyntaxError)
+        self._fails("fn d(f):\n    return 1\nclass A:\n    @d\n    fn m(self):\n"
+                    "        return 1", "must return a function")
+
+    def test_multiple_inheritance(self):
+        base = ("class A:\n    let k = 'A'\n    fn f(self):\n        return 'A'\n"
+                "class B(A):\n    fn g(self):\n        return 1\n"
+                "class C(A):\n    let k = 'C'\n    fn f(self):\n        return 'C' + super().f()\n")
+        self.assertEqual(run_zdl(base + "class D(B, C):\n    let z = 1\nprint(D().f(), D.k)"),
+                         "CA C\n")
+        self._fails(base + "class E(A, B):\n    let z = 1", "method resolution order")
+        self._fails(base + "class E(A, A):\n    let z = 1", "method resolution order")
+
+    def test_cooperative_init_and_super_in_lambda(self):
+        out = run_zdl(
+            "class A:\n    fn __init__(self):\n        super().__init__()\n        self.a = 1\n"
+            "class B:\n    fn __init__(self):\n        super().__init__()\n        self.b = 2\n"
+            "class C(A, B):\n    fn __init__(self):\n        super().__init__()\n"
+            "let c = C()\nprint(c.a, c.b)\n"
+            "class P:\n    fn f(self, x):\n        return x * 2\n"
+            "class Q(P):\n    fn all(self, xs):\n        return map(fn(x): super().f(x), xs)\n"
+            "print(Q().all([1, 2]))\n")
+        self.assertEqual(out, "1 2\n[2, 4]\n")
+        self._fails("super().f()", "super() outside method")
 
 
 class V02FeatureTests(unittest.TestCase):
@@ -429,9 +526,9 @@ class DocumentationTests(unittest.TestCase):
 
     def test_version_and_changelog(self):
         from zdl import __version__
-        self.assertEqual(__version__, "0.2.0")
+        self.assertEqual(__version__, "0.3.0")
         with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
-            self.assertIn("## [0.2.0]", f.read())
+            self.assertIn("## [0.3.0]", f.read())
 
 
 if __name__ == "__main__":

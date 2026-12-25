@@ -5,5 +5,6 @@
   "Koşul": { "prefix": "if", "body": ["if ${1:true}:", "    ${0:print(1)}"], "description": "if bloğu" },
   "Koşul (else)": { "prefix": "ifelse", "body": ["if ${1:true}:", "    ${2:print(1)}", "else:", "    ${0:print(2)}"], "description": "if / else bloğu" },
   "Döngü": { "prefix": "for", "body": ["for ${1:i} in ${2:0..10}:", "    ${0:print(i)}"], "description": "for döngüsü" },
+  "Dosya aç (with)": { "prefix": "with", "body": ["with open(${1:\"veri.txt\"}) as ${2:f}:", "    ${0:print(f.read())}"], "description": "Dosyayı açar ve her durumda kapatır" },
   "Sınıf": { "prefix": "class", "body": ["class ${1:Ad}:", "    fn __init__(self, ${2:x}):", "        ${0:self.x = x}"], "description": "Sınıf tanımı" }
 }

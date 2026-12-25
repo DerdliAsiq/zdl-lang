@@ -1,0 +1,65 @@
+# ---------- Faz 21: v0.3.0 with, *args, dekoratör, çoklu kalıtım ----------
+
+# with: hata olsa da __exit__ çalışır
+class Kaynak:
+    fn __init__(self, ad):
+        self.ad = ad
+    fn __enter__(self):
+        print("aç {self.ad}")
+        return self
+    fn __exit__(self, tip, mesaj):
+        print("kapat {self.ad} {tip}")
+
+try:
+    with Kaynak("db") as k:
+        print("kullan {k.ad}")
+        throw ValueError("bozuk")
+catch ValueError as e:
+    print("yakalandı: {e}")
+
+with open("_zdl_with.txt", "w") as f:
+    f.write("merhaba")
+with open("_zdl_with.txt") as f:
+    print(f.read())
+os.remove("_zdl_with.txt")
+
+# *args: tanımda toplar, çağrıda açar
+fn topla(ilk, *kalan):
+    return ilk + sum(kalan)
+
+let sayilar = [1, 2, 3]
+print(topla(*sayilar), topla(10), topla(1, *sayilar, 4))
+
+# Dekoratörler: alttaki önce uygulanır
+fn izle(fonk):
+    fn sarmal(*args):
+        print("çağrı {args}")
+        return fonk(*args)
+    return sarmal
+
+fn carp(kat):
+    return fn(fonk): fn(*args): fonk(*args) * kat
+
+@izle
+@carp(10)
+fn ekle(a, b):
+    return a + b
+
+print(ekle(1, 2))
+
+# Çoklu kalıtım: arama sırası D, B, C, A
+class A:
+    fn ad(self):
+        return "A"
+class B(A):
+    fn ad(self):
+        return "B>" + super().ad()
+class C(A):
+    fn ad(self):
+        return "C>" + super().ad()
+class D(B, C):
+    fn ad(self):
+        return "D>" + super().ad()
+
+print(D().ad())
+print("done")

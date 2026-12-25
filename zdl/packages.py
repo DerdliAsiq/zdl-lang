@@ -142,7 +142,7 @@ def _parse_github_ref(ref):
 
 def _http_get(url, accept=None, missing_ok=False):
     """İçeriği döner; `missing_ok` ise 404 için None."""
-    headers = {"User-Agent": "zdl-package-manager/0.2"}
+    headers = {"User-Agent": f"zdl-package-manager/{__version__}"}
     if accept:
         headers["Accept"] = accept
     req = urllib.request.Request(url, headers=headers)

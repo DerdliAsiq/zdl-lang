@@ -1,6 +1,6 @@
 # ZDL Dil Şartnamesi (SPEC.md)
 
-**Sürüm:** 0.2.0 · **Tarih:** 2026-12-25 · **Referans uygulama:** `zdl/` (Python 3.8+)
+**Sürüm:** 0.3.0 · **Tarih:** 2026-12-25 · **Referans uygulama:** `zdl/` (Python 3.8+)
 
 Bu belge ZDL'nin sözdizimini ve çalışma zamanı davranışını yazarak
 tanımlar. Referans: `README.md` (kullanım rehberi), `PLAN.md` (geliştirme
@@ -39,11 +39,11 @@ ama sözdizimi ve bazı davranışları bilinçli olarak farklıdır.
 ```
 let var fn if elif else while for in match case return break continue
 import from as class pub static property del true false none and or not
-try catch finally throw async await assert
+try catch finally throw async await assert with
 ```
 
-`async` ve `await` ayrılmıştır ancak v0.2.0'da uygulanmamıştır (v0.3).
-`pub` parser'da kabul edilir, semantik etkisi yoktur (v0.3 görünürlük).
+`async` ve `await` ayrılmıştır ancak henüz uygulanmamıştır (v0.4).
+`pub` parser'da kabul edilir, semantik etkisi yoktur.
 
 ---
 
@@ -132,6 +132,9 @@ let (x, (y, z)) = (1, (2, 3))
 - `match value:` / `case pattern [if guard]:`
   - Desenler: `_` (wildcard), isim bağlama, literal, `a..b` / `a..=b`,
     `p1 | p2`, `[a, *rest]`, `(a, b)`, `{"k": p}`.
+- `with expr [as ad]:` → `expr.__enter__()` sonucu `ad`'a bağlanır; blok nasıl biterse
+  bitsin (hata, `return`, `break`, `continue`) `expr.__exit__(tip, mesaj)` çağrılır.
+  Hata yoksa ikisi de `none`; hata bastırılamaz. `open(...)` bunu destekler ve kapanır.
 - `assert cond[, "mesaj"]` → başarısızsa yakalanabilir `AssertionError`.
 
 ---
@@ -148,6 +151,11 @@ let kare = fn(x): x * x       # lambda
 let f = fn(a, b=1): ...       # NOT: varsayılan argüman yok
 ```
 
+- `fn f(a, *kalan):` fazla argümanları `kalan` listesinde toplar; `*kalan` sonda olur.
+  `f(*liste)` listeyi (veya gezilebilir başka bir değeri) argümanlara açar.
+- Dekoratör: `fn` veya `class` üstündeki `@ad`, `@ad(args)`, `@obj.metot`. Yukarıdan
+  aşağı değerlendirilir, aşağıdan yukarı uygulanır. Metot dekoratörü fonksiyon
+  döndürmelidir; `class fn` sarmalayıcısı `cls`'yi ilk argüman olarak alır.
 - Parametreler zorunlu; argüman sayısı uyuşmazlığı → `ZdlRuntimeError`.
 - Lexical closure; özyineleme ve üst düzey fonksiyonlar desteklenir.
 - `map`, `filter`, `reduce` kullanıcı fonksiyonu, builtin veya bound metot kabul eder.
@@ -169,7 +177,7 @@ let f = fn(a, b=1): ...       # NOT: varsayılan argüman yok
 
 ---
 
-## 9. Sınıflar ve Nesneler (v0.2.0)
+## 9. Sınıflar ve Nesneler
 
 ```zdl
 class Hayvan:
@@ -187,8 +195,8 @@ class Kedi(Hayvan):
         return "miyav"
 ```
 
-- **Tekli kalıtım** `class B(A):`; çoklu kalıtım v0.3'e ertelendi.
-- MRO: `[B, A, ...]`; metot/alan/property araması MRO boyunca yapılır.
+- Kalıtım: `class B(A):`, `class D(B, C):`. Tutarlı sıra yoksa `ZdlRuntimeError`.
+- MRO: C3 sıralaması; metot/alan/property araması MRO boyunca yapılır.
 - `super()` yalnızca metot içinde geçerlidir; tanımlayan sınıftan sonraki
   sınıflarda metot arar.
 - Sınıf gövdesi: `fn`, `static fn` (`self` yok), `class fn` (`cls` örtük
@@ -272,6 +280,7 @@ yerleşik fonksiyonlar: `print`, `len`, `str`, `int`, `float`, `bool`,
 | `zdl check file.zd...` | Çalıştırmadan sözdizimi + tanımsız isim kontrolü |
 | `zdl test [path]` | `tests/` altındaki unittest + `.zd` testlerini çalıştır |
 | `zdl fmt file.zd [--check]` | 4 boşluk girinti, trailing whitespace ve boş satır normalizasyonu |
+| `zdl lsp` | Dil sunucusu: stdio üzerinden JSON-RPC (tanılama, tamamlama, tanım, bilgi, biçimlendirme) |
 | `zdl pack <dir>` | `.zdlib` ZIP paketi oluştur |
 | `zdl add github:user/repo@1.2.0` | Sabit sürümden paket ekle |
 | `zdl install` / `remove` / `list` / `publish` | Bağımlılık yönetimi |
@@ -281,8 +290,7 @@ yerleşik fonksiyonlar: `print`, `len`, `str`, `int`, `float`, `bool`,
 
 ---
 
-## 13. v0.3 ve Sonrası (Kapsam Dışı)
+## 13. v0.4 ve Sonrası (Kapsam Dışı)
 
-`async` / `await`, `yield`, `@decorator`, type hints, çoklu kalıtım,
-`os.environ` tam mutasyonu, `import *`, `with`, bytecode compiler,
-VS Code uzantısı ve `zdl lsp`.
+`async` / `await`, `yield`, type hints ve `zdl check --strict`, varsayılan argüman,
+`**kwargs`, `import *`, `os.environ` tam mutasyonu, bytecode compiler.

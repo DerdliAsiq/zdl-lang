@@ -69,6 +69,10 @@ class Call(Node):
     args: list = field(default_factory=list)
 
 @dataclass
+class Spread(Node):  # çağrıda `*liste`
+    value: Node = None
+
+@dataclass
 class MethodCall(Node):
     target: Node = None
     name: str = ""
@@ -88,6 +92,7 @@ class Ternary(Node):
 @dataclass
 class Lambda(Node):
     params: list = field(default_factory=list)
+    rest: Optional[str] = None  # `*args`
     body: Node = None
 
 
@@ -151,6 +156,8 @@ class FnDef(Node):
     body: list = field(default_factory=list)
     is_static: bool = False
     is_classmethod: bool = False
+    rest: Optional[str] = None  # `*args`
+    decorators: list = field(default_factory=list)
 
 @dataclass
 class ReturnStmt(Node):
@@ -170,6 +177,12 @@ class IfStmt(Node):
 @dataclass
 class WhileStmt(Node):
     cond: Node = None
+    body: list = field(default_factory=list)
+
+@dataclass
+class WithStmt(Node):
+    expr: Node = None
+    name: Optional[str] = None
     body: list = field(default_factory=list)
 
 @dataclass
@@ -273,6 +286,7 @@ class ClassDef(Node):
     name: str = ""
     bases: list = field(default_factory=list)
     body: list = field(default_factory=list)
+    decorators: list = field(default_factory=list)
 
 
 @dataclass

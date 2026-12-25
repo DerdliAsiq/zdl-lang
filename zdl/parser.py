@@ -85,6 +85,10 @@ class Parser:
             return self.parse_if()
         if tok.type == TokenType.WHILE:
             return self.parse_while()
+        if tok.type == TokenType.WITH:
+            return self.parse_with()
+        if tok.type == TokenType.AT:
+            return self.parse_decorated(self.parse_stmt)
         if tok.type == TokenType.FOR:
             return self.parse_for()
         if (tok.type in (TokenType.BREAK, TokenType.CONTINUE)
@@ -305,11 +309,11 @@ class Parser:
         tok = self.expect(TokenType.FN)
         name_tok = self.expect(TokenType.IDENT)
         self.expect(TokenType.LPAREN)
-        params = self.parse_params()
+        params, rest = self.parse_params()
         self.expect(TokenType.RPAREN)
         self.expect(TokenType.COLON)
         body = self._parse_fn_block()
-        return ast.FnDef(name=name_tok.value, params=params, body=body,
+        return ast.FnDef(name=name_tok.value, params=params, rest=rest, body=body,
                          line=tok.line, col=tok.col)
 
     def parse_return(self):
@@ -351,6 +355,32 @@ class Parser:
         return ast.WhileStmt(cond=cond, body=body,
                              line=tok.line, col=tok.col)
 
+    def parse_with(self):
+        tok = self.expect(TokenType.WITH)
+        expr = self.parse_expr()
+        name = self.expect(TokenType.IDENT).value if self.match(TokenType.AS) else None
+        self.expect(TokenType.COLON)
+        body = self.parse_block()
+        return ast.WithStmt(expr=expr, name=name, body=body,
+                            line=tok.line, col=tok.col)
+
+    def parse_decorated(self, parse_target):
+        decorators = []
+        while self.check(TokenType.AT):
+            tok = self.advance()
+            expr = self.parse_postfix()
+            if not isinstance(expr, (ast.Ident, ast.Attr, ast.Call, ast.MethodCall)):
+                raise ZdlSyntaxError("Decorator must be a name or a call",
+                                     tok.line, tok.col)
+            decorators.append(expr)
+            self.expect(TokenType.NEWLINE)
+        target = parse_target()
+        if not isinstance(target, (ast.FnDef, ast.ClassDef)):
+            raise ZdlSyntaxError("Decorator must be followed by 'fn' or 'class'",
+                                 tok.line, tok.col)
+        target.decorators = decorators
+        return target
+
     def parse_for(self):
         tok = self.expect(TokenType.FOR)
         vars_ = [self.expect(TokenType.IDENT).value]
@@ -364,13 +394,16 @@ class Parser:
                            body=body, line=tok.line, col=tok.col)
 
     def parse_params(self):
+        """(parametreler, `*args` adı veya None) döner; `*args` sonda olmalıdır."""
         params = []
         if self.check(TokenType.RPAREN):
-            return params
-        params.append(self.expect(TokenType.IDENT).value)
-        while self.match(TokenType.COMMA):
+            return params, None
+        while True:
+            if self.match(TokenType.STAR):
+                return params, self.expect(TokenType.IDENT).value
             params.append(self.expect(TokenType.IDENT).value)
-        return params
+            if not self.match(TokenType.COMMA):
+                return params, None
 
     def _parse_fn_block(self):
         saved = self._in_fn, self._in_loop
@@ -496,12 +529,7 @@ class Parser:
                 name_tok = self.advance()
                 if self.check(TokenType.LPAREN):
                     self.advance()
-                    args = [left]
-                    if not self.check(TokenType.RPAREN):
-                        args.append(self.parse_expr())
-                        while self.match(TokenType.COMMA):
-                            args.append(self.parse_expr())
-                    self.expect(TokenType.RPAREN)
+                    args = [left] + self._parse_args()
                     left = ast.Call(
                         callee=ast.Ident(name=name_tok.value,
                                          line=name_tok.line, col=name_tok.col),
@@ -564,17 +592,25 @@ class Parser:
                              line=op.line, col=op.col)
         return base
 
+    def _parse_args(self):
+        """`(` sonrasındaki çağrı argümanlarını `)` dahil okur."""
+        args = []
+        while not (self.check(TokenType.RPAREN) and not args):
+            star = self.match(TokenType.STAR)
+            value = self.parse_expr()
+            args.append(ast.Spread(value=value, line=star.line, col=star.col)
+                        if star else value)
+            if not self.match(TokenType.COMMA):
+                break
+        self.expect(TokenType.RPAREN)
+        return args
+
     def parse_postfix(self):
         expr = self.parse_primary()
         while True:
             if self.check(TokenType.LPAREN):
                 tok = self.advance()
-                args = []
-                if not self.check(TokenType.RPAREN):
-                    args.append(self.parse_expr())
-                    while self.match(TokenType.COMMA):
-                        args.append(self.parse_expr())
-                self.expect(TokenType.RPAREN)
+                args = self._parse_args()
                 expr = ast.Call(callee=expr, args=args,
                                 line=tok.line, col=tok.col)
             elif self.check(TokenType.LBRACKET):
@@ -627,12 +663,7 @@ class Parser:
                 name_tok = self.expect(TokenType.IDENT)
                 if self.check(TokenType.LPAREN):
                     self.advance()
-                    args = []
-                    if not self.check(TokenType.RPAREN):
-                        args.append(self.parse_expr())
-                        while self.match(TokenType.COMMA):
-                            args.append(self.parse_expr())
-                    self.expect(TokenType.RPAREN)
+                    args = self._parse_args()
                     expr = ast.MethodCall(target=expr, name=name_tok.value,
                                           args=args, line=dot.line, col=dot.col)
                 else:
@@ -762,11 +793,11 @@ class Parser:
     def parse_lambda(self):
         tok = self.expect(TokenType.FN)
         self.expect(TokenType.LPAREN)
-        params = self.parse_params()
+        params, rest = self.parse_params()
         self.expect(TokenType.RPAREN)
         self.expect(TokenType.COLON)
         body = self.parse_expr()
-        return ast.Lambda(params=params, body=body,
+        return ast.Lambda(params=params, rest=rest, body=body,
                           line=tok.line, col=tok.col)
 
     def _unescape_for_expr(self, s):
@@ -917,7 +948,8 @@ class Parser:
         return stmts
 
     def parse_class_stmt(self):
-        tok = self.peek()
+        if self.check(TokenType.AT):
+            return self.parse_decorated(self.parse_class_stmt)
         self.match(TokenType.PUB)  # opsiyonel görünürlük (semantik yok)
         if self.check(TokenType.STATIC) and self.peek(1).type == TokenType.FN:
             self.advance()
@@ -952,7 +984,7 @@ class Parser:
             elif cur.type == TokenType.IDENT and cur.value == "set" and self.peek(1).type == TokenType.LPAREN:
                 self.advance()
                 self.expect(TokenType.LPAREN)
-                setter_params = self.parse_params()
+                setter_params = [self.expect(TokenType.IDENT).value]
                 self.expect(TokenType.RPAREN)
                 self.expect(TokenType.COLON)
                 setter = self._parse_fn_block()

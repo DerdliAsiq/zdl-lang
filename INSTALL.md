@@ -80,10 +80,12 @@ Paketleme (Node.js gerekir) ve kurulum:
 
 ```bash
 cd vscode-extension
-npx @vscode/vsce package --no-dependencies
-code --install-extension zdl-lang-0.1.0.vsix
+npm ci
+npx @vscode/vsce package
+code --install-extension zdl-lang-0.3.0.vsix
 ```
 
+Hata gösterimi ve tamamlama için ZDL 0.3.0 veya yenisi gerekir (`zdl lsp`).
 `zdl` PATH'te değilse VS Code ayarlarında `zdl.executable` değerine tam yolunu yazın.
 
 Uzantıyı değiştirdikten sonra gerçek VS Code içinde denemek için

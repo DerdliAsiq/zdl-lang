@@ -43,6 +43,7 @@ class TokenType(Enum):
     ASYNC = auto()
     AWAIT = auto()
     ASSERT = auto()
+    WITH = auto()
     STATIC = auto()
     PROPERTY = auto()
 
@@ -77,6 +78,7 @@ class TokenType(Enum):
     RBRACE = auto()
     COLON = auto()
     COMMA = auto()
+    AT = auto()
 
     # Structure
     NEWLINE = auto()
@@ -130,6 +132,7 @@ KEYWORDS = {
     "async": TokenType.ASYNC,
     "await": TokenType.AWAIT,
     "assert": TokenType.ASSERT,
+    "with": TokenType.WITH,
     "static": TokenType.STATIC,
     "property": TokenType.PROPERTY,
 }
