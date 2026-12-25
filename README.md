@@ -1662,6 +1662,29 @@ print(Decimal("0.1") + Decimal("0.2"))                     # 0.3
 | `stopwatch` | `timeit` | `Stopwatch` (`elapsed`, `restart`), `measure(fn, times=1)` |
 | `web` | `urllib` | `get`, `post(url, data=, json=)`, `download(url, yol)`, `parse`, `query`, `join`, `encode`, `decode`; `Response`: `.ok`, `.status`, `.text`, `.headers`, `json()` |
 
+**Pencere ve çizim**
+
+| Kütüphane | Python'daki adı | İçindekiler |
+|---|---|---|
+| `gui` | `tkinter` | `Window` (`title`, `size`, `canvas`, `button`, `label`, `entry`, `after`, `update`, `run`, `close`), `Canvas` (`line`, `rectangle`, `oval`, `text`, `clear`), `Button` (`invoke`), `Label`, `Entry` (`text`, `set_text`, `value`, `set_value`), `config`, `destroy` |
+
+`gui` Python'da `tkinter` gerektirir: CPython ve PyInstaller tek dosya paketinde çalışır; `_tkinter` içermeyen PyPy / `zdl-fast` paketinde `import gui` hatası verir. Ekran olmayan (headless) ortamda pencere açılamaz.
+
+```zdl
+import gui
+
+let pencere = gui.Window("Merhaba", 400, 300)
+let tuval = pencere.canvas()
+tuval.rectangle(20, 20, 180, 120, fill="skyblue")
+tuval.text(30, 150, "ZDL çizimi")
+var say = 0
+fn tikla():
+    say += 1
+    pencere.title("Tıklama: {say}")
+pencere.button("Bas", on_click=tikla)
+pencere.run()
+```
+
 ZDL'de bayt türü yoktur; dosya, özet ve sıkıştırma kütüphaneleri UTF-8 metinle çalışır.
 `commands.shell` metnine ve `folders.delete_all` yoluna kullanıcıdan gelen değeri denetlemeden verme.
 

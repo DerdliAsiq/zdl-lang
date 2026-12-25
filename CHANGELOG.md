@@ -4,6 +4,9 @@ ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+### Added
+- `import gui` köprüsü (`tkinter`): pencere, tuval çizimi ve widget'lar; CPython ve tek dosya paketinde çalışır
+
 ## [0.6.0] — 2026-12-26
 
 ### Added

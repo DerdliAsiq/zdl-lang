@@ -332,5 +332,50 @@ class SystemTests(LibraryTestCase):
         self.assertFalse(os.path.exists("zdl-yok"))
 
 
+class GuiTests(LibraryTestCase):
+    def setUp(self):
+        try:
+            import tkinter
+            root = tkinter.Tk()
+        except Exception:
+            self.skipTest("tkinter or display unavailable")
+        root.destroy()
+
+    def test_window_canvas_and_widgets(self):
+        source = """
+let w = gui.Window("Deneme", 320, 200)
+let c = w.canvas()
+c.rectangle(10, 10, 50, 50, fill="red")
+c.line(0, 0, 10, 10)
+c.oval(1, 2, 3, 4)
+c.text(5, 5, "merhaba")
+c.clear()
+let lbl = w.label("etiket")
+let ent = w.entry("baslangic")
+var say = 0
+fn tikla():
+    say += 1
+    lbl.set_text("tik {say}")
+let b = w.button("Bas", on_click=tikla)
+b.invoke()
+let sonuc = [w.title(), lbl.text(), ent.value(), say]
+w.close()
+sonuc
+"""
+        self.assertEqual(value(source), "['Deneme', 'tik 1', 'baslangic', 1]")
+
+    def test_callback_error_becomes_zdl_error(self):
+        source = """
+let w = gui.Window("Deneme")
+fn tikla():
+    print(yok)
+let b = w.button("Bas", on_click=tikla)
+b.invoke()
+w.close()
+"""
+        with self.assertRaises(ZdlRuntimeError):
+            value(source)
+
+
 if __name__ == "__main__":
     unittest.main()

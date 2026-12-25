@@ -18,6 +18,7 @@ _GROUPS = {
     "security": ("hashing", "signing", "secrets", "encoding"),
     "system": ("commands", "computer", "options", "logs", "password", "pretty", "colors",
                "stopwatch", "web"),
+    "gui": ("gui",),
 }
 LIBRARIES = {name: group for group, names in _GROUPS.items() for name in names}
 _loaded = {}

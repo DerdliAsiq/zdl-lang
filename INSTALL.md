@@ -99,6 +99,10 @@ başlatıcı için `gcc` (MinGW) gerekir.
 Kullanıcı `.zd` dosyaları ve `.zdl/lib/` klasörü çalışma dizininde kalır;
 paket güncellense bile kaynak kodlarınız kaybolmaz.
 
+`import gui` pencere/çizim köprüsü `tkinter` gerektirir: CPython ile çalışan tek dosya
+paketinde (`zdl-linux-x64`, `zdl-windows-x64.exe`, `zdl-macos-arm64`) bulunur;
+PyPy'lı `zdl-fast-*` paketinde `_tkinter` olmadığı için kullanılamaz.
+
 ## 4. Kitabxana paketleri (.zdlib)
 
 ```bash

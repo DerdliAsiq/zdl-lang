@@ -4,7 +4,7 @@
 
 from PyInstaller.utils.hooks import collect_submodules
 
-hiddenimports = collect_submodules("zdl")
+hiddenimports = collect_submodules("zdl") + ["tkinter", "tkinter.ttk"]
 
 a = Analysis(
     ["main.py"],
