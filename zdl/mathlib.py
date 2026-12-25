@@ -394,7 +394,7 @@ def _calculus(ev):
 def _module(name, functions):
     module = Module(name)
     for key, fn in functions.items():
-        module.attrs[key] = BuiltinFunction(key, lambda args, fn=fn: fn(*args))
+        module.attrs[key] = BuiltinFunction(key, lambda args, fn=fn, **named: fn(*args, **named))
     return module
 
 
@@ -403,17 +403,20 @@ def install(ev):
     for name, fallback in (("exp2", _exp2), ("fma", _fma), ("sumprod", _sumprod)):
         functions[name] = getattr(math, name, fallback)
     functions.update({
-        # ZDL'de isimli argüman yok: seçenekler sırayla verilir
         "isclose": lambda a, b, rel_tol=1e-9, abs_tol=0.0: math.isclose(
             a, b, rel_tol=rel_tol, abs_tol=abs_tol),
         "prod": lambda values, start=1: math.prod(values, start=start),
         "cbrt": _cbrt,  # bazı sistemlerde Python'unki cbrt(27) için 3.0000000000000004 verir
-        "abs": abs, "round": round, "min": min, "max": max,
+        "abs": abs, "round": round,
         "is_prime": _is_prime, "primes": _primes, "next_prime": _next_prime,
         "factorize": _factorize, "divisors": _divisors, "fib": _fib, "digits": _digits,
         "clamp": _clamp, "sign": _sign, "lerp": _lerp, "remap": _remap,
     })
     module = _module("math", functions)
+    for name in ("min", "max"):
+        module.attrs[name] = ev.builtin_env.values[name][0]
+    module.attrs["isclose"].named = ("rel_tol", "abs_tol")
+    module.attrs["prod"].named = ("start",)
     module.attrs.update({
         "pi": math.pi, "e": math.e, "tau": math.tau, "inf": math.inf, "nan": math.nan,
         "phi": (1 + math.sqrt(5)) / 2,

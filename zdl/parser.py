@@ -312,11 +312,11 @@ class Parser:
         tok = self.expect(TokenType.FN)
         name_tok = self.expect(TokenType.IDENT)
         self.expect(TokenType.LPAREN)
-        params, rest = self.parse_params()
+        params = self.parse_params()
         self.expect(TokenType.RPAREN)
         self.expect(TokenType.COLON)
         body = self._parse_fn_block()
-        return ast.FnDef(name=name_tok.value, params=params, rest=rest, body=body,
+        return ast.FnDef(name=name_tok.value, **params, body=body,
                          line=tok.line, col=tok.col)
 
     def parse_return(self):
@@ -397,16 +397,30 @@ class Parser:
                            body=body, line=tok.line, col=tok.col)
 
     def parse_params(self):
-        """(parametreler, `*args` adı veya None) döner; `*args` sonda olmalıdır."""
-        params = []
-        if self.check(TokenType.RPAREN):
-            return params, None
-        while True:
-            if self.match(TokenType.STAR):
-                return params, self.expect(TokenType.IDENT).value
-            params.append(self.expect(TokenType.IDENT).value)
+        """Parametreleri FnDef / Lambda alanları olarak döner; sıra: a, b=1, *args, **kwargs."""
+        params, defaults, stars = [], {}, {}
+        while not (self.check(TokenType.RPAREN) and not params):
+            star = self.match(TokenType.POW) or self.match(TokenType.STAR)
+            tok = self.expect(TokenType.IDENT)
+            if tok.value in params or tok.value in stars.values():
+                raise ZdlSyntaxError(f"Duplicate parameter '{tok.value}'", tok.line, tok.col)
+            if star:
+                stars["rest" if star.type == TokenType.STAR else "kwrest"] = tok.value
+                if star.type == TokenType.STAR and self.check(TokenType.COMMA) \
+                        and self.peek(1).type == TokenType.POW:
+                    self.advance()
+                    continue
+                break
+            params.append(tok.value)
+            if self.match(TokenType.ASSIGN):
+                defaults[tok.value] = self.parse_expr()
+            elif defaults:
+                raise ZdlSyntaxError(
+                    f"Parameter '{tok.value}' without a default follows one with a default",
+                    tok.line, tok.col)
             if not self.match(TokenType.COMMA):
-                return params, None
+                break
+        return {"params": params, "defaults": defaults, **stars}
 
     def _parse_fn_block(self):
         saved = self._in_fn, self._in_loop
@@ -598,11 +612,26 @@ class Parser:
     def _parse_args(self):
         """`(` sonrasındaki çağrı argümanlarını `)` dahil okur."""
         args = []
+        named = set()
         while not (self.check(TokenType.RPAREN) and not args):
-            star = self.match(TokenType.STAR)
-            value = self.parse_expr()
-            args.append(ast.Spread(value=value, line=star.line, col=star.col)
-                        if star else value)
+            tok = self.peek()
+            at = {"line": tok.line, "col": tok.col}
+            if self.match(TokenType.POW):
+                named.add("**")
+                args.append(ast.SpreadNamed(value=self.parse_expr(), **at))
+            elif tok.type == TokenType.IDENT and self.peek(1).type == TokenType.ASSIGN:
+                if tok.value in named:
+                    raise ZdlSyntaxError(f"Repeated named argument '{tok.value}'", **at)
+                named.add(tok.value)
+                self.advance()
+                self.advance()
+                args.append(ast.NamedArg(name=tok.value, value=self.parse_expr(), **at))
+            elif named:
+                raise ZdlSyntaxError("Positional argument follows named argument", **at)
+            elif self.match(TokenType.STAR):
+                args.append(ast.Spread(value=self.parse_expr(), **at))
+            else:
+                args.append(self.parse_expr())
             if not self.match(TokenType.COMMA):
                 break
         self.expect(TokenType.RPAREN)
@@ -796,11 +825,11 @@ class Parser:
     def parse_lambda(self):
         tok = self.expect(TokenType.FN)
         self.expect(TokenType.LPAREN)
-        params, rest = self.parse_params()
+        params = self.parse_params()
         self.expect(TokenType.RPAREN)
         self.expect(TokenType.COLON)
         body = self.parse_expr()
-        return ast.Lambda(params=params, rest=rest, body=body,
+        return ast.Lambda(**params, body=body,
                           line=tok.line, col=tok.col)
 
     def _unescape_for_expr(self, s):

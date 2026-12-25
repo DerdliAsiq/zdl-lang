@@ -94,11 +94,13 @@ class Environment:
 
 
 class Function:
-    def __init__(self, name, params, body, closure, evaluator, rest=None,
-                 defining_class=None, is_static=False, is_classmethod=False):
+    def __init__(self, name, params, body, closure, evaluator, rest=None, kwrest=None,
+                 defaults=None, defining_class=None, is_static=False, is_classmethod=False):
         self.name = name
         self.params = params
         self.rest = rest  # `*args` adı
+        self.kwrest = kwrest  # `**kwargs` adı
+        self.defaults = defaults or {}  # {parametre: ifade}; her çağrıda hesaplanır
         self.body = body
         self.closure = closure
         self.evaluator = evaluator  # tanımlayan dosyanın evaluator'ı
@@ -114,9 +116,10 @@ class Function:
 class BuiltinFunction:
     is_static = is_classmethod = False
 
-    def __init__(self, name, fn):
+    def __init__(self, name, fn, named=()):
         self.name = name
         self.fn = fn
+        self.named = named  # kabul edilen isimli argümanlar
 
     def __repr__(self):
         return f"<builtin {self.name}>"
@@ -190,6 +193,7 @@ class Class:
                     params = ["cls"] + params
                 fn = Function(
                     stmt.name, params, stmt.body, closure, evaluator, rest=stmt.rest,
+                    kwrest=stmt.kwrest, defaults=stmt.defaults,
                     defining_class=self,
                     is_static=stmt.is_static,
                     is_classmethod=stmt.is_classmethod,
@@ -240,6 +244,69 @@ class Instance:
 
     def __repr__(self):
         return f"<{self.cls.name} object>"
+
+    def special(self, name, *args):
+        method = self.cls.lookup_method(name)
+        if method is None:
+            raise TypeError(f"'{self.cls.name}' object has no {name}")
+        return method.evaluator._call_function(method, [self, *args])
+
+    def __hash__(self):
+        if self.cls.lookup_method("__hash__") is not None:
+            return self.special("__hash__")
+        if self.cls.lookup_method("__eq__") is not None:
+            raise TypeError(f"'{self.cls.name}' defines __eq__ but not __hash__")
+        return id(self)
+
+    def __bool__(self):
+        for name in ("__bool__", "__len__"):
+            if self.cls.lookup_method(name) is not None:
+                return bool(self.special(name))
+        return True
+
+    def __len__(self):
+        return self.special("__len__")
+
+    def __iter__(self):
+        return iter(self.special("__iter__"))
+
+    def __contains__(self, item):
+        if self.cls.lookup_method("__contains__") is not None:
+            return bool(self.special("__contains__", item))
+        return any(item == x for x in self)
+
+    def __getitem__(self, key):
+        return self.special("__getitem__", key)
+
+    def __setitem__(self, key, value):
+        self.special("__setitem__", key, value)
+
+    def __delitem__(self, key):
+        self.special("__delitem__", key)
+
+    def __neg__(self):
+        return self.special("__neg__")
+
+
+def _add_operators():
+    """`__add__` gibi ZDL metotlarını Python işleçlerine bağlar; böylece `sorted`, `sum`, `in`
+    ve liste karşılaştırması da çalışır."""
+    def binary(name):
+        def call(self, other):
+            if self.cls.lookup_method(name) is None:
+                return NotImplemented
+            return self.special(name, other)
+        return call
+
+    names = ["eq", "lt", "le", "gt", "ge"]
+    for op in ("add", "sub", "mul", "truediv", "floordiv", "mod", "pow",
+               "and", "or", "xor", "lshift", "rshift"):
+        names += [op, "r" + op]
+    for name in names:
+        setattr(Instance, f"__{name}__", binary(f"__{name}__"))
+
+
+_add_operators()
 
 
 class ErrorClass(Class):
@@ -442,161 +509,36 @@ class ModuleLoader:
         return top
 
 
-# ---------- method tables ----------
+# ---------- yerleşik türlerin metotları ----------
 
-def _list_append(lst, args):
-    if len(args) != 1:
-        raise ZdlRuntimeError("list.append() takes 1 argument")
-    lst.append(args[0]); return None
-
-def _list_pop(lst, args):
-    if len(args) == 0:
-        return lst.pop()
-    if len(args) == 1:
-        return lst.pop(args[0])
-    raise ZdlRuntimeError("list.pop() takes 0 or 1 argument")
-
-def _list_insert(lst, args):
-    if len(args) != 2:
-        raise ZdlRuntimeError("list.insert() takes 2 arguments")
-    lst.insert(args[0], args[1]); return None
-
-def _list_remove(lst, args):
-    if len(args) != 1:
-        raise ZdlRuntimeError("list.remove() takes 1 argument")
-    lst.remove(args[0]); return None
-
-def _list_index(lst, args):
-    if len(args) != 1:
-        raise ZdlRuntimeError("list.index() takes 1 argument")
-    return lst.index(args[0])
-
-def _list_clear(lst, args):
-    lst.clear(); return None
-
-def _list_copy(lst, args):
-    return list(lst)
-
-def _list_sort(lst, args):
-    lst.sort(); return None
-
-def _list_reverse(lst, args):
-    lst.reverse(); return None
-
-def _str_upper(s, args):
-    return s.upper()
-
-def _str_lower(s, args):
-    return s.lower()
-
-def _str_strip(s, args):
-    return s.strip()
-
-def _str_split(s, args):
-    if len(args) == 0:
-        return s.split()
-    if len(args) == 1:
-        return s.split(args[0])
-    raise ZdlRuntimeError("str.split() takes 0 or 1 argument")
-
-def _str_join(s, args):
-    if len(args) != 1:
-        raise ZdlRuntimeError("str.join() takes 1 argument")
-    return s.join([str(x) for x in args[0]])
-
-def _str_replace(s, args):
-    if len(args) != 2:
-        raise ZdlRuntimeError("str.replace() takes 2 arguments")
-    return s.replace(args[0], args[1])
-
-def _str_startswith(s, args):
-    if len(args) != 1:
-        raise ZdlRuntimeError("str.startswith() takes 1 argument")
-    return s.startswith(args[0])
-
-def _str_endswith(s, args):
-    if len(args) != 1:
-        raise ZdlRuntimeError("str.endswith() takes 1 argument")
-    return s.endswith(args[0])
-
-def _str_find(s, args):
-    if len(args) != 1:
-        raise ZdlRuntimeError("str.find() takes 1 argument")
-    return s.find(args[0])
-
-def _str_contains(s, args):
-    if len(args) != 1:
-        raise ZdlRuntimeError("str.contains() takes 1 argument")
-    return args[0] in s
-
-def _str_format(s, args):
-    return s.format(*args)
-
-def _str_count(s, args):
-    if len(args) != 1:
-        raise ZdlRuntimeError("str.count() takes 1 argument")
-    return s.count(args[0])
-
-def _str_isdigit(s, args):
-    return s.isdigit()
-
-def _str_isalpha(s, args):
-    return s.isalpha()
-
-def _dict_keys(d, args):
-    return list(d.keys())
-
-def _dict_values(d, args):
-    return list(d.values())
-
-def _dict_items(d, args):
-    return [[k, v] for k, v in d.items()]
-
-def _dict_get(d, args):
-    if len(args) == 1:
-        return d.get(args[0])
-    if len(args) == 2:
-        return d.get(args[0], args[1])
-    raise ZdlRuntimeError("dict.get() takes 1 or 2 arguments")
-
-def _dict_pop(d, args):
-    if len(args) == 1:
-        return d.pop(args[0])
-    if len(args) == 2:
-        return d.pop(args[0], args[1])
-    raise ZdlRuntimeError("dict.pop() takes 1 or 2 arguments")
-
-def _dict_update(d, args):
-    if len(args) != 1:
-        raise ZdlRuntimeError("dict.update() takes 1 argument")
-    d.update(args[0]); return None
-
-def _dict_clear(d, args):
-    d.clear(); return None
-
-def _dict_copy(d, args):
-    return dict(d)
+def _methods(cls, custom=None, **counts):
+    """{ad: (fonksiyon, en az, en çok argüman)}; `custom` Python'dan farklı davrananlar."""
+    custom = custom or {}
+    table = {}
+    for name, count in counts.items():
+        low, high = count if isinstance(count, tuple) else (count, count)
+        table[name] = (custom.get(name) or getattr(cls, name), low, high)
+    return table
 
 
-LIST_METHODS = {
-    "append": _list_append, "pop": _list_pop, "insert": _list_insert,
-    "remove": _list_remove, "index": _list_index, "clear": _list_clear,
-    "copy": _list_copy, "sort": _list_sort, "reverse": _list_reverse,
-}
-
-STR_METHODS = {
-    "upper": _str_upper, "lower": _str_lower, "strip": _str_strip,
-    "split": _str_split, "join": _str_join, "replace": _str_replace,
-    "startswith": _str_startswith, "endswith": _str_endswith,
-    "find": _str_find, "contains": _str_contains, "format": _str_format,
-    "count": _str_count, "isdigit": _str_isdigit, "isalpha": _str_isalpha,
-}
-
-DICT_METHODS = {
-    "keys": _dict_keys, "values": _dict_values, "items": _dict_items,
-    "get": _dict_get, "pop": _dict_pop, "update": _dict_update,
-    "clear": _dict_clear, "copy": _dict_copy,
-}
+_METHODS = (
+    (list, _methods(list, append=1, extend=1, insert=2, pop=(0, 1), remove=1, index=(1, 3),
+                    count=1, clear=0, copy=0, reverse=0)),
+    (str, _methods(
+        str, {"join": lambda s, items: s.join(map(to_string, items)),
+              "contains": lambda s, part: part in s},
+        upper=0, lower=0, title=0, capitalize=0, strip=(0, 1), lstrip=(0, 1), rstrip=(0, 1),
+        split=(0, 2), splitlines=0, join=1, replace=(2, 3), startswith=1, endswith=1,
+        find=(1, 3), contains=1, format=(0, 1000), count=(1, 3), isdigit=0, isalpha=0)),
+    (dict, _methods(
+        dict, {"keys": list, "values": lambda d: list(d.values()),
+               "items": lambda d: [[k, v] for k, v in d.items()]},
+        keys=0, values=0, items=0, get=(1, 2), pop=(1, 2), setdefault=(1, 2), update=1,
+        clear=0, copy=0)),
+    (set, _methods(set, add=1, remove=1, discard=1, union=1, intersection=1, difference=1,
+                   issubset=1, clear=0, copy=0)),
+    (tuple, _methods(tuple, count=1, index=(1, 3))),
+)
 
 
 class Evaluator:
@@ -617,7 +559,7 @@ class Evaluator:
 
     def _install_builtins(self):
         b = self.builtin_env
-        b.define("print", BuiltinFunction("print", self._builtin_print), False)
+        b.define("print", BuiltinFunction("print", self._builtin_print, ("sep", "end")), False)
         b.define("len", BuiltinFunction("len", self._builtin_len), False)
         for name, fn in (
             ("str", self._builtin_str), ("int", self._builtin_int),
@@ -626,8 +568,7 @@ class Evaluator:
             ("dict", lambda args: dict(*args)), ("set", lambda args: set(*args)),
         ):
             b.define(name, BuiltinType(name, fn), False)
-        for name, fn in (("ord", ord), ("chr", chr), ("abs", abs), ("round", round),
-                         ("min", min), ("max", max)):
+        for name, fn in (("ord", ord), ("chr", chr), ("abs", abs), ("round", round)):
             b.define(name, BuiltinFunction(name, lambda args, fn=fn: fn(*args)), False)
         b.define("input", BuiltinFunction("input", self._builtin_input), False)
         b.define("type", BuiltinFunction("type", self._builtin_type), False)
@@ -637,7 +578,11 @@ class Evaluator:
         b.define("reduce", BuiltinFunction("reduce", self._builtin_reduce), False)
         b.define("range", BuiltinFunction("range", self._builtin_range), False)
         b.define("sum", BuiltinFunction("sum", self._builtin_sum), False)
-        b.define("sorted", BuiltinFunction("sorted", self._builtin_sorted), False)
+        b.define("sorted", BuiltinFunction("sorted", self._builtin_sorted,
+                                           ("key", "reverse")), False)
+        for name, fn in (("min", min), ("max", max)):
+            b.define(name, BuiltinFunction(name, self._min_max(fn), ("key",)), False)
+        self._list_sort = BuiltinFunction("sort", self._sort, ("key", "reverse"))
         b.define("reversed", BuiltinFunction("reversed", self._builtin_reversed), False)
         b.define("enumerate", BuiltinFunction("enumerate", self._builtin_enumerate), False)
         b.define("zip", BuiltinFunction("zip", self._builtin_zip), False)
@@ -650,8 +595,19 @@ class Evaluator:
         mathlib.install(self)
         stdlib.install(self)
 
-    def _builtin_print(self, args):
-        print(*(self._to_string(a) for a in args)); return None
+    def _builtin_print(self, args, sep=" ", end="\n"):
+        print(*map(to_string, args), sep=to_string(sep), end=to_string(end))
+
+    def _key(self, fn):
+        return None if fn is None else lambda x: self._call_value(fn, [x], None, None)
+
+    def _min_max(self, fn):
+        return lambda args, key=None: fn(*args, key=self._key(key))
+
+    def _sort(self, args, key=None, reverse=False):
+        if len(args) != 1:
+            raise ZdlRuntimeError("list.sort() takes no positional arguments")
+        args[0].sort(key=self._key(key), reverse=bool(reverse))
 
     def _builtin_input(self, args):
         if len(args) > 1:
@@ -715,10 +671,10 @@ class Evaluator:
         except TypeError:
             raise ZdlRuntimeError("sum() needs an iterable of numbers", type_name="TypeError")
 
-    def _builtin_sorted(self, args):
+    def _builtin_sorted(self, args, key=None, reverse=False):
         if len(args) != 1:
             raise ZdlRuntimeError("sorted() takes 1 argument")
-        return sorted(args[0])
+        return sorted(args[0], key=self._key(key), reverse=bool(reverse))
 
     def _builtin_reversed(self, args):
         if len(args) != 1:
@@ -777,7 +733,9 @@ class Evaluator:
         return None
 
     def _is_callable(self, fn):
-        return isinstance(fn, (Function, BuiltinFunction, BoundMethod, BoundClassMethod))
+        if isinstance(fn, Instance):
+            return fn.cls.lookup_method("__call__") is not None
+        return isinstance(fn, (Function, BuiltinFunction, BoundMethod, BoundClassMethod, Class))
 
     def _iterable_items(self, iterable, name):
         try:
@@ -794,7 +752,7 @@ class Evaluator:
             iterable, fn = args
         if not self._is_callable(fn):
             raise ZdlRuntimeError("map() needs a function")
-        return [self._call_function(fn, [item]) for item in self._iterable_items(iterable, "map")]
+        return [self._call_value(fn, [item], None, None) for item in self._iterable_items(iterable, "map")]
 
     def _builtin_filter(self, args):
         if len(args) != 2:
@@ -806,7 +764,7 @@ class Evaluator:
         if not self._is_callable(fn):
             raise ZdlRuntimeError("filter() needs a function")
         return [item for item in self._iterable_items(iterable, "filter")
-                if self._truthy(self._call_function(fn, [item]))]
+                if self._truthy(self._call_value(fn, [item], None, None))]
 
     def _builtin_reduce(self, args):
         if len(args) == 2:
@@ -837,7 +795,7 @@ class Evaluator:
             acc = items[0]
             items = items[1:]
         for item in items:
-            acc = self._call_function(fn, [acc, item])
+            acc = self._call_value(fn, [acc, item], None, None)
         return acc
 
     def _builtin_range(self, args):
@@ -849,43 +807,76 @@ class Evaluator:
             return Range(args[0], args[1], False, args[2])
         raise ZdlRuntimeError("range() takes 1-3 arguments")
 
-    def _call_function(self, fn, args, line=None, col=None, implicit_cls=None):
+    def _call_builtin(self, fn, args, line, col, kwargs):
+        try:
+            if not kwargs:
+                return fn.fn(args)
+            for name in kwargs:
+                if name not in fn.named:
+                    raise ZdlRuntimeError(
+                        f"{fn.name}() got an unexpected named argument '{name}'", line, col)
+            return fn.fn(args, **kwargs)
+        except ZdlError:
+            raise
+        except Exception as e:
+            raise python_error(e, line, col)
+
+    def _bind_args(self, fn, args, kwargs, line, col):
+        """Çağrıyı parametrelerle eşler; varsayılanlar dışındaki değerleri döner."""
+        label = f"{fn.name or '<lambda>'}()"
+        count = len(fn.params)
+        if len(args) > count and fn.rest is None or (
+                len(args) < count and not kwargs and not fn.defaults):
+            limit = "at least " if fn.rest else "at most " if fn.defaults else ""
+            raise ZdlRuntimeError(
+                f"{label} takes {limit}{count} arguments, got {len(args)}", line, col)
+        values = dict(zip(fn.params, args))
+        extra = {}
+        for name, value in (kwargs or {}).items():
+            if name in values:
+                raise ZdlRuntimeError(f"{label} got '{name}' twice", line, col)
+            if name in fn.params:
+                values[name] = value
+            elif fn.kwrest is not None:
+                extra[name] = value
+            else:
+                raise ZdlRuntimeError(
+                    f"{label} got an unexpected named argument '{name}'", line, col)
+        for name in fn.params:
+            if name not in values and name not in fn.defaults:
+                raise ZdlRuntimeError(f"{label} is missing argument '{name}'", line, col)
+        if fn.rest is not None:
+            values[fn.rest] = args[count:]
+        if fn.kwrest is not None:
+            values[fn.kwrest] = extra
+        return values
+
+    def _call_function(self, fn, args, line=None, col=None, implicit_cls=None, kwargs=None):
         if isinstance(fn, BoundMethod):
-            return self._call_function(fn.fn, [fn.target] + args, line, col)
+            return self._call_function(fn.fn, [fn.target] + args, line, col, None, kwargs)
         if isinstance(fn, BoundClassMethod):
             if fn.fn.passes_cls:
-                return self._call_function(fn.fn, [fn.cls] + args, line, col)
-            return self._call_function(fn.fn, args, line, col,
-                                       implicit_cls=fn.cls)
+                return self._call_function(fn.fn, [fn.cls] + args, line, col, None, kwargs)
+            return self._call_function(fn.fn, args, line, col, fn.cls, kwargs)
         if isinstance(fn, BuiltinFunction):
-            try:
-                return fn.fn(args)
-            except ZdlError:
-                raise
-            except Exception as e:
-                raise python_error(e, line, col)
+            return self._call_builtin(fn, args, line, col, kwargs)
         if isinstance(fn, Function):
             if fn.evaluator is not self:
                 # Hatalar fonksiyonun tanımlandığı dosyayı göstersin
-                return fn.evaluator._call_function(fn, args, line, col, implicit_cls)
-            count = len(fn.params)
-            if len(args) < count or (len(args) > count and fn.rest is None):
-                raise ZdlRuntimeError(
-                    f"{fn.name or '<lambda>'}() takes "
-                    f"{'at least ' if fn.rest else ''}{count} arguments, got {len(args)}",
-                    line, col,
-                )
+                return fn.evaluator._call_function(fn, args, line, col, implicit_cls, kwargs)
             call_env = Environment(parent=fn.closure)
-            for name, val in zip(fn.params, args):
+            values = self._bind_args(fn, args, kwargs, line, col)
+            for name, val in values.items():
                 call_env.define(name, val, mutable=True)
-            if fn.rest is not None:
-                call_env.define(fn.rest, args[count:], mutable=True)
             if implicit_cls is not None:
                 call_env.define("cls", implicit_cls, mutable=False)
             if fn.defining_class is not None:
                 # super() için; adı ZDL kodundan yazılamaz
                 call_env.define("<class>", fn.defining_class, mutable=False)
             try:
+                for name, stmt in fn.defaults.items():
+                    if name not in values:  # önceki parametreleri görebilir
+                        call_env.define(name, self.eval_expr(stmt, call_env), mutable=True)
                 for stmt in fn.body:
                     self.exec_stmt(stmt, call_env)
             except ReturnSignal as r:
@@ -909,83 +900,70 @@ class Evaluator:
             return BoundMethod(target, name, method)
         return method
 
-    def _lookup_method(self, target, name, line, col):
-        table = getattr(target, "zdl_methods", None)
-        if table is None:
-            if isinstance(target, list):
-                table = LIST_METHODS
-            elif isinstance(target, str):
-                table = STR_METHODS
-            elif isinstance(target, dict):
-                table = DICT_METHODS
-            else:
-                raise ZdlRuntimeError(
-                    f"Type '{type(target).__name__}' has no methods",
-                    line, col,
-                )
-        if name not in table:
-            label = getattr(target, "name", type(target).__name__)
-            raise ZdlRuntimeError(f"'{label}' has no method '{name}'", line, col)
-        return table[name]
+    def _instance_attr(self, target, name, line, col):
+        """Metot dışındaki nitelik; yoksa AttributeError."""
+        if name in target.attrs:
+            return target.attrs[name]
+        prop = target.cls.lookup_property(name)
+        if prop is not None:
+            return self._property_value(target, prop, line, col)
+        attr = target.cls.lookup_attr(name)
+        if attr is None:
+            raise AttributeError(name)
+        return attr[0]
 
-    def _invoke_method(self, target, name, args, line, col):
+    def _invoke_method(self, target, name, args, line, col, kwargs=None):
         if isinstance(target, Super):
             for cls in target.remaining:
                 if name in cls.methods:
-                    return self._call_function(cls.methods[name],
-                                               [target.instance] + args, line, col)
-            if name == "__init__" and not args:
+                    return self._call_function(cls.methods[name], [target.instance] + args,
+                                               line, col, None, kwargs)
+            if name == "__init__" and not args and not kwargs:
                 return None  # zincirin sonu: ortak bir kök sınıf yok
             raise ZdlRuntimeError(f"super() has no method '{name}'", line, col)
         if isinstance(target, Module):
-            if name in target.attrs:
-                fn = target.attrs[name]
-                if self._is_callable(fn) or isinstance(fn, Class):
-                    return self._call_value(fn, args, line, col)
+            if name not in target.attrs:
                 raise ZdlRuntimeError(
-                    f"'{target.name}.{name}' is not callable", line, col,
+                    f"module '{target.name}' has no method '{name}'", line, col,
                 )
+            return self._call_value(target.attrs[name], args, line, col, kwargs)
+        if isinstance(target, (Class, Instance)):
+            cls = target if isinstance(target, Class) else target.cls
+            method = cls.lookup_method(name)
+            if method is not None:
+                return self._call_function(self._bind_method(target, name, method),
+                                           args, line, col, None, kwargs)
+            try:  # nitelikte saklanan fonksiyon: a.f(1)
+                if target is cls:
+                    fn = cls.lookup_attr(name)[0]
+                else:
+                    fn = self._instance_attr(target, name, line, col)
+            except (AttributeError, TypeError):
+                raise ZdlRuntimeError(f"'{cls.name}' has no method '{name}'", line, col)
+            return self._call_value(fn, args, line, col, kwargs)
+        if isinstance(target, list) and name == "sort":
+            return self._call_builtin(self._list_sort, [target] + args, line, col, kwargs)
+        if kwargs:
             raise ZdlRuntimeError(
-                f"module '{target.name}' has no method '{name}'", line, col,
-            )
-        if isinstance(target, Class):
-            method = target.lookup_method(name)
-            if method is None:
-                raise ZdlRuntimeError(
-                    f"'{target.name}' has no method '{name}'", line, col,
-                )
-            return self._call_function(
-                self._bind_method(target, name, method), args, line, col,
-            )
-        if isinstance(target, Instance):
-            prop = target.cls.lookup_property(name)
-            if prop is not None and prop.setter is None:
-                raise ZdlRuntimeError(
-                    f"property '{name}' has no getter", line, col,
-                )
-            method = target.cls.lookup_method(name)
-            if method is None:
-                raise ZdlRuntimeError(
-                    f"'{target.cls.name}' has no method '{name}'", line, col,
-                )
-            return self._call_function(
-                self._bind_method(target, name, method), args, line, col,
-            )
+                f"{name}() got an unexpected named argument '{next(iter(kwargs))}'", line, col)
         table = getattr(target, "zdl_methods", None)
-        if isinstance(table, dict):
-            if name not in table:
-                raise ZdlRuntimeError(
-                    f"'{type(target).__name__}' has no method '{name}'", line, col,
-                )
-            try:
-                return table[name](args, line, col)
-            except ZdlRuntimeError:
-                raise
-            except Exception as e:
-                raise python_error(e, line, col)
-        fn = self._lookup_method(target, name, line, col)
+        if table is None:
+            table = next((t for cls, t in _METHODS if isinstance(target, cls)), None)
+            if table is None:
+                raise ZdlRuntimeError(f"Type '{type_name(target)}' has no methods", line, col)
+        if name not in table:
+            raise ZdlRuntimeError(f"'{type_name(target)}' has no method '{name}'", line, col)
+        method = table[name]
         try:
-            return fn(target, args)
+            if not isinstance(method, tuple):
+                return method(args, line, col)
+            fn, low, high = method
+            if not low <= len(args) <= high:
+                limit = low if low == high else f"{low} to {high}"
+                raise ZdlRuntimeError(
+                    f"{type_name(target)}.{name}() takes {limit} arguments, got {len(args)}",
+                    line, col)
+            return fn(target, *args)
         except ZdlRuntimeError:
             raise
         except Exception as e:
@@ -1080,7 +1058,8 @@ class Evaluator:
                 raise python_error(e, stmt.line, stmt.col,
                 )
         elif isinstance(stmt, ast.FnDef):
-            fn = Function(stmt.name, stmt.params, stmt.body, env, self, rest=stmt.rest)
+            fn = Function(stmt.name, stmt.params, stmt.body, env, self, rest=stmt.rest,
+                          kwrest=stmt.kwrest, defaults=stmt.defaults)
             if stmt.decorators:
                 fn = self._decorate(stmt, fn, env)
             env.define(stmt.name, fn, mutable=False)
@@ -1612,13 +1591,12 @@ class Evaluator:
             return self._eval_unaryop(expr, env)
         if isinstance(expr, ast.Call):
             callee = self.eval_expr(expr.callee, env)
-            return self._call_value(callee, self._eval_args(expr.args, env),
-                                    expr.line, expr.col)
+            args, kwargs = self._eval_args(expr.args, env)
+            return self._call_value(callee, args, expr.line, expr.col, kwargs)
         if isinstance(expr, ast.MethodCall):
             target = self.eval_expr(expr.target, env)
-            return self._invoke_method(target, expr.name,
-                                       self._eval_args(expr.args, env),
-                                       expr.line, expr.col)
+            args, kwargs = self._eval_args(expr.args, env)
+            return self._invoke_method(target, expr.name, args, expr.line, expr.col, kwargs)
         if isinstance(expr, ast.Index):
             target = self.eval_expr(expr.target, env)
             index = self.eval_expr(expr.index, env)
@@ -1653,15 +1631,10 @@ class Evaluator:
                     expr.line, expr.col,
                 )
             if isinstance(target, Instance):
-                if expr.name in target.attrs:
-                    return target.attrs[expr.name]
-                prop = target.cls.lookup_property(expr.name)
-                if prop is not None:
-                    return self._property_value(target, prop,
-                                                expr.line, expr.col)
-                attr = target.cls.lookup_attr(expr.name)
-                if attr is not None:
-                    return attr[0]
+                try:
+                    return self._instance_attr(target, expr.name, expr.line, expr.col)
+                except AttributeError:
+                    pass
                 method = target.cls.lookup_method(expr.name)
                 if method is not None:
                     return self._bind_method(target, expr.name, method)
@@ -1679,7 +1652,8 @@ class Evaluator:
         if isinstance(expr, ast.Lambda):
             return Function(None, expr.params,
                             [ast.ReturnStmt(value=expr.body, line=expr.line,
-                                            col=expr.col)], env, self, rest=expr.rest)
+                                            col=expr.col)], env, self, rest=expr.rest,
+                            kwrest=expr.kwrest, defaults=expr.defaults)
         raise ZdlRuntimeError(f"Unknown expression: {type(expr).__name__}")
 
     def _check_key(self, key, node):
@@ -1811,39 +1785,47 @@ class Evaluator:
         raise ZdlRuntimeError(f"Unknown unary operator: {expr.op}")
 
     def _eval_args(self, nodes, env):
-        args = []
+        """(sıralı argümanlar, isimli argümanlar | None)"""
+        args, kwargs = [], None
         for node in nodes:
             if isinstance(node, ast.Spread):
                 value = self.eval_expr(node.value, env)
                 try:
                     args.extend(value)
                 except TypeError:
-                    raise ZdlRuntimeError(f"'{self._to_string(value)}' is not iterable",
+                    raise ZdlRuntimeError(f"'{to_string(value)}' is not iterable",
                                           node.line, node.col, type_name="TypeError")
+            elif isinstance(node, (ast.NamedArg, ast.SpreadNamed)):
+                value = self.eval_expr(node.value, env)
+                if isinstance(node, ast.NamedArg):
+                    value = {node.name: value}
+                elif not isinstance(value, dict) or not all(isinstance(k, str) for k in value):
+                    raise ZdlRuntimeError("** needs a dict with string keys",
+                                          node.line, node.col, type_name="TypeError")
+                kwargs = kwargs or {}
+                for name in value:
+                    if name in kwargs:
+                        raise ZdlRuntimeError(f"named argument '{name}' given twice",
+                                              node.line, node.col)
+                kwargs.update(value)
             else:
                 args.append(self.eval_expr(node, env))
-        return args
+        return args, kwargs
 
-    def _call_value(self, callee, args, line, col):
-        if isinstance(callee, BuiltinFunction):
-            try:
-                return callee.fn(args)
-            except ZdlError:
-                raise
-            except Exception as e:
-                raise python_error(e, line, col)
-        if isinstance(callee, (BoundMethod, BoundClassMethod)):
-            return self._call_function(callee, args, line, col)
+    def _call_value(self, callee, args, line, col, kwargs=None):
         if isinstance(callee, Class):
             instance = Instance(callee)
             init = callee.lookup_method("__init__")
             if init is not None:
-                self._call_function(init, [instance] + args,
-                                    line, col)
-            elif args:
+                self._call_function(init, [instance] + args, line, col, None, kwargs)
+            elif args or kwargs:
                 raise ZdlRuntimeError(
-                    f"{callee.name}() takes 0 arguments, got {len(args)}",
+                    f"{callee.name}() takes 0 arguments, got {len(args) + len(kwargs or ())}",
                     line, col,
                 )
             return instance
-        return self._call_function(callee, args, line, col)
+        if isinstance(callee, Instance):
+            method = callee.cls.lookup_method("__call__")
+            if method is not None:
+                return self._call_function(method, [callee] + args, line, col, None, kwargs)
+        return self._call_function(callee, args, line, col, None, kwargs)

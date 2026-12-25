@@ -104,6 +104,10 @@ class LspTests(unittest.TestCase):
         self.assertIn("fn f(a, *x)", self._ask("hover", 3, 9)["contents"]["value"])
         self.assertIn("yerleşik", self._ask("hover", 3, 1)["contents"]["value"])
         self.assertIsNone(self._ask("definition", 3, 1))
+        self._open("fn g(a, b='x', *c, **e):\n    return b\ng(1, b=2)")
+        self.assertIn("fn g(a, b='x', *c, **e)", self._ask("hover", 2, 0)["contents"]["value"])
+        self.assertEqual(self._ask("definition", 1, 11)["range"]["start"]["character"], 8)
+        self._open("let x = 1\nfn f(a, *x):\n    return x\nprint(x, f(1))")
         self.assertIsNone(self._ask("hover", 0, 9))
 
     def test_completion(self):

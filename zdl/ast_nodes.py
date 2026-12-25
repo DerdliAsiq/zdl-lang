@@ -73,6 +73,15 @@ class Spread(Node):  # çağrıda `*liste`
     value: Node = None
 
 @dataclass
+class SpreadNamed(Node):  # çağrıda `**sozluk`
+    value: Node = None
+
+@dataclass
+class NamedArg(Node):  # çağrıda `ad=değer`
+    name: str = ""
+    value: Node = None
+
+@dataclass
 class MethodCall(Node):
     target: Node = None
     name: str = ""
@@ -93,6 +102,8 @@ class Ternary(Node):
 class Lambda(Node):
     params: list = field(default_factory=list)
     rest: Optional[str] = None  # `*args`
+    kwrest: Optional[str] = None  # `**kwargs`
+    defaults: dict = field(default_factory=dict)  # {parametre: ifade}
     body: Node = None
 
 
@@ -157,6 +168,8 @@ class FnDef(Node):
     is_static: bool = False
     is_classmethod: bool = False
     rest: Optional[str] = None  # `*args`
+    kwrest: Optional[str] = None  # `**kwargs`
+    defaults: dict = field(default_factory=dict)  # {parametre: ifade}
     decorators: list = field(default_factory=list)
 
 @dataclass

@@ -1,0 +1,49 @@
+# ---------- Faz 23: v0.4.0 argümanlar ve özel metotlar ----------
+
+# Varsayılan ve isimli argümanlar; varsayılan her çağrıda yeniden hesaplanır
+fn selam(ad, mesaj="Merhaba", isaret="!"):
+    return "{mesaj} {ad}{isaret}"
+
+print(selam("Ali"), selam("Ayşe", isaret="?"), selam(mesaj="Hey", ad="Can"))
+
+fn ekle(x, liste=[]):
+    liste.append(x)
+    return liste
+print(ekle(1), ekle(2))
+
+# **kwargs: isimli argümanları toplar ve iletir
+fn izle(f):
+    return fn(*args, **kwargs): f(*args, **kwargs)
+print(izle(selam)("Ece", mesaj="Selam"))
+
+print("a", "b", sep="-", end=".\n")
+print(sorted(["armut", "nar", "kivi"], key=len, reverse=true), max([3, -5, 4], key=abs))
+
+class Vektor:
+    fn __init__(self, x=0, y=0):
+        self.x = x
+        self.y = y
+    fn __add__(self, o):
+        return Vektor(self.x + o.x, self.y + o.y)
+    fn __mul__(self, k):
+        return Vektor(self.x * k, self.y * k)
+    fn __eq__(self, o):
+        return isinstance(o, Vektor) and self.x == o.x and self.y == o.y
+    fn __lt__(self, o):
+        return self.x ** 2 + self.y ** 2 < o.x ** 2 + o.y ** 2
+    fn __len__(self):
+        return 2
+    fn __iter__(self):
+        return [self.x, self.y]
+    fn __getitem__(self, i):
+        return [self.x, self.y][i]
+    fn __call__(self, k):
+        return self * k
+    fn __str__(self):
+        return "({self.x}, {self.y})"
+
+let a = Vektor(1, 2)
+let b = Vektor(y=1)
+print(a + b, a == Vektor(1, 2), a != b, len(a), a[1], a(10))
+print([x for x in a], 2 in a, str(sorted([a * 5, b, a])[0]))
+print("done")

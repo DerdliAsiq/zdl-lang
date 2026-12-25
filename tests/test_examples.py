@@ -55,6 +55,8 @@ class ExampleFileTests(unittest.TestCase):
         "phase22.zd": ["4.0 3.0 120 12\n5.0 10 true\n[2, 3, 5, 7, 11, 13, 17, 19]",
                        "{2: 3, 3: 2, 5: 1} [1, 2, 3, 4, 6, 12] 55\n1 3 10 [15, 15]",
                        "85 87.5 81.25\n5 [[5, 5], [5, 10]]\n[1, 3]\n6.0\n3.0\n1.414214\ndone"],
+        "phase23.zd": ["Merhaba Ali! Merhaba Ayşe? Hey Can!\n[1] [2]\nSelam Ece!\na-b.\n",
+                       "['armut', 'kivi', 'nar'] -5\n(1, 3) true true 2 2 (10, 20)\n[1, 2] true (0, 1)"],
         "tahmin.zd": ["Lütfen bir sayı yaz", "1 ile 100 arasında olmalı", "Bildin!"],
         "utils.zd": [],
     }
@@ -360,6 +362,101 @@ class V04BasicsTests(unittest.TestCase):
                                      "catch EOFError:\n    print('bitti')"), "ad\n? bitti\n")
         finally:
             sys.stdin = stdin
+
+
+class V04FunctionTests(unittest.TestCase):
+    F = "fn f(a, b=2, *r, **k):\n    return [a, b, r, k]\n"
+
+    def _fails(self, source, text, cls=ZdlRuntimeError):
+        with self.assertRaises(cls) as ctx:
+            run_zdl(source)
+        self.assertIn(text, str(ctx.exception))
+
+    def test_argument_binding(self):
+        for call, expected in (
+            ("f(1)", "[1, 2, [], {}]"), ("f(1, 3, 4, 5)", "[1, 3, [4, 5], {}]"),
+            ("f(b=1, a=0)", "[0, 1, [], {}]"), ("f(1, z=9)", "[1, 2, [], {'z': 9}]"),
+            ("f(*[1, 5], **{'z': 1})", "[1, 5, [], {'z': 1}]"), ("f(**{'a': 7})", "[7, 2, [], {}]"),
+            ("(1 |> f(b=3))", "[1, 3, [], {}]"),
+        ):
+            with self.subTest(call=call):
+                self.assertEqual(run_zdl(self.F + f"print({call})"), expected + "\n")
+
+    def test_argument_errors(self):
+        g = "fn g(a, b=1):\n    return a\n"
+        for source, text in (
+            (g + "g()", "missing argument 'a'"), (g + "g(1, 2, 3)", "at most 2 arguments, got 3"),
+            (g + "g(1, a=2)", "got 'a' twice"), (g + "g(1, c=2)", "unexpected named argument 'c'"),
+            (g + "g(1, **{'b': 1}, **{'b': 2})", "given twice"), (g + "g(**5)", "needs a dict"),
+            ("len(x=1)", "unexpected named argument 'x'"), ("[1].append(x=1)", "unexpected named"),
+            ("class A:\n    pass\nA(x=1)", "takes 0 arguments"),
+            ("fn h(a, b):\n    return a\nh(1)", "takes 2 arguments, got 1"),
+        ):
+            with self.subTest(source=source):
+                self._fails(source, text)
+        for source, text in (
+            ("fn f(a=1, b):\n    pass", "without a default"), ("fn f(a, a):\n    pass", "Duplicate"),
+            ("f(a=1, 2)", "Positional argument"), ("f(a=1, a=2)", "Repeated"),
+            ("fn f(**k, a):\n    pass", "Expected RPAREN"),
+        ):
+            with self.subTest(source=source):
+                self._fails(source, text, ZdlSyntaxError)
+
+    def test_defaults_are_fresh_and_see_earlier_parameters(self):
+        self.assertEqual(run_zdl(
+            "let taban = 10\nfn f(a, b=a + taban, l=[]):\n    l.append(b)\n    return l\n"
+            "print(f(1), f(2), f(1, 5))\nlet g = fn(x, y=2): x * y\nprint(g(3), g(3, y=5))"),
+            "[11] [12] [5]\n6 15\n")
+        with self.assertRaises(ZdlRuntimeError) as ctx:
+            run_zdl("fn f(a=1 / 0):\n    pass\n\nf()")
+        self.assertEqual(ctx.exception.line, 1)
+
+    def test_methods_and_decorators_take_named_arguments(self):
+        self.assertEqual(run_zdl(
+            "fn d(f):\n    return fn(*a, **k): f(*a, **k)\n"
+            "class A:\n    fn __init__(self, x=1):\n        self.x = x\n"
+            "    @d\n    fn m(self, y=2):\n        return self.x + y\n"
+            "    @d\n    class fn yap(x=5):\n        return cls(x=x).x\n"
+            "class B(A):\n    fn __init__(self, **k):\n        super().__init__(**k)\n"
+            "print(A().m(), A(x=5).m(y=1), A.yap(x=7), B(x=3).x)"), "3 6 7 3\n")
+
+    def test_named_arguments_of_builtins(self):
+        self.assertEqual(run_zdl(
+            "var l = [3, 1, 2]\nl.sort(reverse=true)\nprint(l, sorted(l, key=fn(x): -x), end='|\\n')\n"
+            "print(min('bb', 'a', key=len), math.isclose(1, 1.05, rel_tol=0.1), math.prod([2], start=3))"),
+            "[3, 2, 1] [3, 2, 1]|\na true 6\n")
+
+    def test_functions_stored_in_attributes(self):
+        self.assertEqual(run_zdl(
+            "class A:\n    let g = fn(x): x + 1\n    fn __init__(self):\n        self.f = fn(x): x * 2\n"
+            "print(A().f(4), A().g(1), A.g(2))"), "8 2 3\n")
+        self._fails("class A:\n    pass\nA().yok()", "has no method 'yok'")
+
+    def test_special_methods(self):
+        self.assertEqual(run_zdl(
+            "class S:\n    fn __init__(self):\n        self.d = [1, 2]\n"
+            "    fn __iter__(self):\n        return self.d\n    fn __len__(self):\n        return len(self.d)\n"
+            "    fn __setitem__(self, i, v):\n        self.d[i] = v\n"
+            "    fn __getitem__(self, i):\n        return self.d[i]\n"
+            "    fn __radd__(self, o):\n        return ['r', o]\n    fn __neg__(self):\n        return 'neg'\n"
+            "let s = S()\ns[0] = 9\ns[1] += 5\n"
+            "print(list(s), len(s), 7 in s, sum(s), 1 + s, -s, map(fn(x): x, s), sorted(s))\n"
+            "class B:\n    fn __len__(self):\n        return 0\n"
+            "print('bos' if not B() else 'dolu', bool(S()))\n"
+            "class C:\n    fn __call__(self, x=1):\n        return x\nprint(C()(x=4), map(C(), [1, 2]))\n"
+            "class E:\n    fn __init__(self, v):\n        self.v = v\n"
+            "    fn __eq__(self, o):\n        return self.v == o.v\n"
+            "print(E(1) == E(1), E(1) != E(1), E(1) in [E(2), E(1)], [E(1)] == [E(1)])\n"),
+            "[9, 7] 2 true 16 ['r', 1] neg [9, 7] [7, 9]\nbos true\n4 [1, 2]\ntrue false true true\n")
+        plain = "class A:\n    pass\nlet a = A()\n"
+        self.assertEqual(run_zdl(plain + "print(a == a, a == A(), bool(a), {a: 1}[a])"),
+                         "true false true 1\n")
+        for source in ("a + 1", "len(a)", "a[0]", "list(a)", "for x in a:\n    pass", "1 in a", "a < a"):
+            with self.subTest(source=source):
+                with self.assertRaises(ZdlRuntimeError) as ctx:
+                    run_zdl(plain + source)
+                self.assertEqual(ctx.exception.type_name, "TypeError")
+        self._fails("class E:\n    fn __eq__(self, o):\n        return true\nlet d = {E(): 1}", "__hash__")
 
 
 class V03FeatureTests(unittest.TestCase):

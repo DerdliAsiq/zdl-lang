@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, fields
 
 from . import ast_nodes as ast
 from .errors import ZdlSyntaxError
-from .evaluator import Evaluator
+from .evaluator import Evaluator, _literal
 from .lexer import Lexer
 from .parser import Parser
 
@@ -35,8 +35,16 @@ class Scope:
         return None
 
 
-def _signature(params, rest):
-    return ", ".join(params + ([f"*{rest}"] if rest else []))
+def _signature(node):
+    parts = []
+    for name in node.params:
+        default = node.defaults.get(name)
+        if default is not None:
+            literal = isinstance(default, (ast.IntLit, ast.FloatLit, ast.StrLit, ast.BoolLit))
+            name += "=" + (_literal(default.value, ()) if literal else "...")
+        parts.append(name)
+    return ", ".join(parts + [star + name for star, name in
+                              (("*", node.rest), ("**", node.kwrest)) if name])
 
 
 class Analysis:
@@ -134,7 +142,7 @@ class Analysis:
                     self._declare(scope, name, f"{stmt.kind} {name}", line, col)
         elif isinstance(stmt, ast.FnDef):
             self._declare(scope, stmt.name,
-                          f"fn {stmt.name}({_signature(stmt.params, stmt.rest)})",
+                          f"fn {stmt.name}({_signature(stmt)})",
                           *self._find(stmt.name, *at, after="fn"))
         elif isinstance(stmt, ast.ClassDef):
             bases = f"({', '.join(stmt.bases)})" if stmt.bases else ""
@@ -165,16 +173,17 @@ class Analysis:
             self._visit(node, scope)
 
     def _function(self, node, scope):
-        params = node.params + ([node.rest] if node.rest else [])
+        params = node.params + [name for name in (node.rest, node.kwrest) if name]
+        defaults = list(node.defaults.values())
         names = [(p, f"parametre {p}", *self._find(p, node.line, node.col, "("))
                  for p in params]
         if isinstance(node, ast.Lambda):
             line = node.line
-            self._block([], scope, names, [node.body], (line, line, 0))
+            self._block([], scope, names, [*defaults, node.body], (line, line, 0))
             return
         if node.is_classmethod and "cls" not in params:
             names.append(("cls", "parametre cls", node.line, node.col))
-        self._block(node.body, scope, names)
+        self._block(node.body, scope, names, defaults)
 
     def _comprehension(self, node, exprs, scope):
         """Her `for` kendinden sonrakilerin göreceği bir kapsam açar."""
