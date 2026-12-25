@@ -76,6 +76,8 @@ def _parse_text(text):
         key, val = line.split("=", 1)
         key = key.strip()
         val = val.strip()
+        if not key or not val or (not val.startswith(('"', "'")) and "=" in val):
+            raise ValueError(f"invalid TOML assignment: {raw!r}")
         if val.startswith('"') and val.endswith('"'):
             val = val[1:-1].replace('\\"', '"')
         elif val.startswith("'") and val.endswith("'"):
