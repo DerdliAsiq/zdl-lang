@@ -41,7 +41,9 @@ ZeroDay Club için eğitim amaçlı geliştirilmiş, Python'dan esinlenmiş prog
 ## Neden ZDL?
 
 ZDL, "öğrenmek için tasarlanmış" bir dildir. Python'un okunaklılığını
-koruyup üstüne **açıklık** ve **güç** ekler.
+koruyup üstüne **açıklık** ve **güç** ekler. Python'un yerine geçmeyi
+hedeflemez: Python bytecode'una derlenen, kontrollü ve hataları erken
+gösteren bir **eğitim / ilk dil** katmanıdır.
 
 ### Üç Temel İlke
 
@@ -94,6 +96,8 @@ zorunda değilsin — ama istersen gücü orada.
 | `None` | `None` | `none` |
 | Pattern matching | `match/case` (3.10+) | `match/case` (0.1.0'dan) |
 | Modül | `import math` | `math.sqrt(16)` (builtin) + `import utils` (.zd) |
+| Derleme kontrolü | çalışma zamanında | `zdl check`: kapsam, tanımsız isim, `let` değişmezliği |
+| Hata yakalama | geniş `except Exception` | yalnızca veri hataları `catch` edilir; programlama hataları gizlenmez |
 
 ---
 
@@ -129,8 +133,10 @@ python -m zdl               # aynı etki
 **Windows:** [Son sürümden](https://github.com/DerdliAsiq/zdl-lang/releases/latest)
 `zdl-setup-windows-x64.exe` dosyasını indirip kurun, yeni bir CMD açıp `zdl` yazın.
 
-**Linux / macOS:** aynı sayfadan `zdl-fast-*.tar.gz` dosyasını indirip
-[INSTALL.md](INSTALL.md) içindeki adımları izleyin. Python gerekmez. Kaynaktan derleme ve paket
+**Linux / macOS:** aynı sayfadan `zdl-fast-*.tar.gz` (PyPy'li, hızlı) veya
+`zdl-linux-x64` / `zdl-macos-arm64` (CPython tek dosya) indirip
+[INSTALL.md](INSTALL.md) içindeki adımları izleyin. Python gerekmez;
+`import gui` pencere köprüsü yalnızca CPython tek dosya paketinde çalışır. Kaynaktan derleme ve paket
 içi modül yolları için bkz. [INSTALL.md](INSTALL.md).
 
 ### Gereksinimler
@@ -1748,9 +1754,12 @@ Aynı `Evaluator` tüm oturum boyunca yaşar — `let`, `fn`, `class` tanımlar�
 | `zdl test [path]` | `unittest` + `.zd` test dosyalarını çalıştır |
 | `zdl fmt file.zd [--check]` | Girintiyi 4 boşluğa normalize et |
 | `zdl lsp` | Editörler için dil sunucusu (stdio) |
-| `zdl pack <dir>` | `.zdlib` ZIP paketi oluştur |
-| `zdl add github:user/repo@1.2.0` | Sabit sürümden paket ekle (`zdl.lock` + SHA256) |
+| `zdl pack <dir>` | `.zdlib` ZIP paketi oluştur (içinde `SHA256SUMS`, yanında `.zdlib.sha256`) |
+| `zdl add github:user/repo@1.2.0` | Sabit sürümden paket ekle (`zdl.lock` + SHA256 doğrulaması) |
 | `zdl install` / `remove` / `list` / `publish` | Bağımlılık yönetimi |
+
+Dış paket örneği: [`zdui`](https://github.com/DerdliAsiq/zdui) — `zdl add github:DerdliAsiq/zdui@0.1.0`
+ile kurulan, `gui` köprüsü üstündeki tkinter tabanlı pencere/çizim paketi (hesap makinesi örneğiyle).
 
 Ayrıntılar: [SPEC.md](SPEC.md) §11–12 ve [INSTALL.md](INSTALL.md).
 
@@ -1943,7 +1952,8 @@ zdl-lang/
 │   ├── formatter.py        # `zdl fmt`
 │   ├── mathlib.py          # Yerleşik `math` modülü
 │   ├── lsp.py              # Dil sunucusu (`zdl lsp`)
-│   ├── packages.py         # `.zdlib` paket yöneticisi
+│   ├── packages.py         # `.zdlib` paket yöneticisi (SHA256SUMS doğrulaması)
+│   ├── libs/               # import ile alınan 45 dahili kütüphane (gui dahil)
 │   ├── project.py          # Proje kökü
 │   ├── toml_lite.py        # zdl.toml okuma/yazma
 │   └── __main__.py         # `python -m zdl` için
@@ -2025,8 +2035,10 @@ Her `Environment` bir `parent`'a sahiptir. `get` zincirleme arar,
 
 ### ZDL production'da kullanılabilir mi?
 
-**Hayır.** Bu bir **eğitim dili** — hız, güvenlik, ekosistem hedeflenmedi.
-Python'un 1000x yavaşı olabilir. ZeroDay Club'da ders için tasarlandı.
+**Hayır.** Bu bir **eğitim dili** — geniş ekosistem veya üretim güvenliği hedeflenmedi.
+0.5.0'dan beri Python bytecode'una derlendiği için normal Python'a yakın hızda
+çalışır (PyPy'li hızlı paket hız testlerinde Python'u geçer); yine de üretim
+yerine doğrudan Python tercih edilmelidir. ZeroDay Club'da ders için tasarlandı.
 
 ### Python yerine neden ZDL kullanayım?
 
@@ -2135,8 +2147,10 @@ Evet! Bkz. [Katkı](#katkı).
 
 ### v0.6.0 (mevcut)
 
-- ✅ 44 dahili kütüphane (`import regex`, `dates`, `containers`, `paths`, `csv`, `decimals`, `hashing`, `commands`, `web` ...)
+- ✅ 45 dahili kütüphane (`import regex`, `dates`, `containers`, `paths`, `csv`, `decimals`, `hashing`, `commands`, `web`, `gui` ...)
 - ✅ `r"..."` ham metin, noktadan sonra anahtar kelime, `__format__` desteği
+- ✅ `import gui` tkinter köprüsü (CPython / tek dosya paketi; `zdui` dış paketiyle pencere ve çizim)
+- ✅ `.zdlib` bütünlüğü: `SHA256SUMS` + `.zdlib.sha256` doğrulaması
 - ✅ Python bytecode derleyicisi ve PyPy'li hızlı paket: hız testlerinde Python'dan hızlı
 
 ### v0.5.0
