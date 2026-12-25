@@ -4,6 +4,12 @@ ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-12-25
+
+### Added
+- Windows kurulum programı (`zdl-setup-windows-x64.exe`): `zdl` komutunu PATH'e ekler,
+  yönetici izni istemez, Ayarlar → Uygulamalar'dan kaldırılabilir
+
 ## [0.3.0] — 2026-12-25
 
 ### Added

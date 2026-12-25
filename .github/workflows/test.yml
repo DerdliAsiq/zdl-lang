@@ -44,6 +44,16 @@ jobs:
       - run: python scripts/build.py
       - name: Python olmadan dene
         run: PATH=/yok ./dist/zdl run examples/phase21.zd
+      - name: Windows kurulum programı
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = python -c "import zdl; print(zdl.__version__)"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Qp "/DVersion=$version" scripts\zdl.iss
+          if ($LASTEXITCODE) { exit 1 }
+          ./scripts/test_setup.ps1 $version
       - uses: actions/upload-artifact@v4
         with:
           name: zdl-${{ runner.os }}
@@ -89,6 +99,7 @@ jobs:
           mv art/zdl-Linux/zdl out/zdl-linux-x64
           mv art/zdl-macOS/zdl out/zdl-macos-arm64
           mv art/zdl-Windows/zdl.exe out/zdl-windows-x64.exe
+          mv art/zdl-Windows/zdl-setup.exe out/zdl-setup-windows-x64.exe
           mv art/vscode-extension/*.vsix out/
           awk -v v="## [$version]" 'index($0, "## [") == 1 { on = index($0, v) == 1; next } on' CHANGELOG.md > notes.md
           test -s notes.md

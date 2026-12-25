@@ -2,16 +2,31 @@
 
 ## 1. Python gerektirmeyen paket (önerilen son kullanıcı yolu)
 
-GitHub buraxılışlarından işletim sisteminize uygun tek dosyalık paketi indirin:
+[Son sürüm sayfasından](https://github.com/DerdliAsiq/zdl-lang/releases/latest)
+işletim sisteminize uygun dosyayı indirin.
+
+### Windows
+
+1. `zdl-setup-windows-x64.exe` dosyasını indirip açın. Dosya imzalı olmadığı için
+   SmartScreen uyarırsa **Ek bilgi → Yine de çalıştır** deyin.
+2. Kurulumu tamamlayın. Yönetici izni gerekmez; `zdl` PATH'e eklenir.
+3. **Yeni** bir CMD penceresi açıp `zdl --version` yazın. (Açık pencereler ve VS Code
+   eski PATH'i görür; kapatıp açın.)
+
+Kaldırmak için: Ayarlar → Uygulamalar → ZDL.
+
+`zdl-windows-x64.exe` kurulumsuz sürümdür: çift tıklayınca doğrudan ZDL'nin etkileşimli
+ekranı açılır, PATH'e bir şey eklenmez.
+
+### Linux ve macOS
 
 | Platform | Dosya |
 |----------|-------|
-| Windows (x64) | `zdl-windows-x64.exe` |
 | Linux (x64) | `zdl-linux-x64` |
 | macOS (Apple Silicon) | `zdl-macos-arm64` |
 
-Dosyanın adını `zdl` (Windows'ta `zdl.exe`) yapıp PATH'teki bir klasöre koyun.
-Linux ve macOS'ta çalıştırma izni verin: `chmod +x zdl`.
+Dosyanın adını `zdl` yapıp PATH'teki bir klasöre koyun ve çalıştırma izni verin:
+`chmod +x zdl`.
 
 Python kurulumu **gerekmez**; Python çalışma zamanı paketin içindedir.
 

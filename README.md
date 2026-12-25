@@ -8,7 +8,7 @@
 
 ZeroDay Club için eğitim amaçlı geliştirilmiş, Python'dan esinlenmiş programlama dili.
 
-[![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-0.3.1-blue.svg)]()
 [![Python](https://img.shields.io/badge/python-3.8%2B-yellow.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 [![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)]()
@@ -125,8 +125,11 @@ python -m zdl               # aynı etki
 
 ### Python olmadan (tek dosyalık paket)
 
-GitHub buraxılışlarından işletim sistemine uygun dosyayı (Windows, Linux, macOS)
-indirip çalıştırın — Python gerekmez. Kaynaktan derleme ve paket
+**Windows:** [Son sürümden](https://github.com/DerdliAsiq/zdl-lang/releases/latest)
+`zdl-setup-windows-x64.exe` dosyasını indirip kurun, yeni bir CMD açıp `zdl` yazın.
+
+**Linux / macOS:** aynı sayfadan uygun dosyayı indirip PATH'teki bir klasöre `zdl`
+adıyla koyun. Python gerekmez. Kaynaktan derleme ve paket
 içi modül yolları için bkz. [INSTALL.md](INSTALL.md).
 
 ### Gereksinimler
@@ -1467,7 +1470,7 @@ zdl
 ```
 
 ```
-ZDL 0.3.0 — ZeroDay Language
+ZDL 0.3.1 — ZeroDay Language
 Etkileşimli kabuk. Çıkış için .quit veya Ctrl+D
 
 >>> let x = 5
@@ -1971,7 +1974,7 @@ MIT Lisansı — detaylar için `LICENSE` dosyasına bakın.
 
 <div align="center">
 
-**ZDL v0.3.0** — ZeroDay Language
+**ZDL v0.3.1** — ZeroDay Language
 
 _"Python kadar okunaklı, biraz daha dürüst, biraz daha güçlü."_
 
