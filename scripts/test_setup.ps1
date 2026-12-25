@@ -1,6 +1,7 @@
 ﻿# dist\zdl-setup.exe dosyasını gerçekten kurar, dener ve kaldırır (yalnızca CI için).
 $ErrorActionPreference = "Stop"
 if (-not $env:CI) { throw "Bu betik kullanıcı PATH'ini değiştirir; yalnızca CI'da çalışır." }
+[Console]::OutputEncoding = [Text.Encoding]::UTF8  # ZDL yönlendirilmiş çıktıyı UTF-8 yazar
 $app = "$env:LOCALAPPDATA\Programs\zdl"
 $quiet = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
 
@@ -27,6 +28,16 @@ Check ($version -eq "ZDL $args") "CMD'de zdl --version: $version"
 $out = cmd /c "zdl run examples\phase21.zd"
 Check ($LASTEXITCODE -eq 0 -and $out[-1] -eq "done") "CMD'de zdl run"
 
+$argument = cmd /c "zdl run scripts\argumanlar.zd ""a b"" ş "
+Check ($argument -eq "['a b', 'ş']") "başlatıcı argümanları olduğu gibi iletir: $argument"
+cmd /c "zdl run yok.zd 2>nul"
+Check ($LASTEXITCODE -eq 1) "başlatıcı çıkış kodunu iletir"
+
+# Asıl iddia: kurulan ZDL, Python'dan hızlı
+python benchmarks\run.py --zdl "$app\zdl.exe" --min 1.0
+Check ($LASTEXITCODE -eq 0) "bütün hız testlerinde Python'dan hızlı"
+
 Run "$app\unins000.exe"
 Check ((UserPath) -eq $before) "kaldırma PATH'i eski haline getirir"
 Check (-not (Test-Path "$app\zdl.exe")) "kaldırma zdl.exe'yi siler"
+Check (-not (Test-Path "$app\runtime")) "kaldırma PyPy'yi siler"

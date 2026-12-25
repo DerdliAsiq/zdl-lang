@@ -18,7 +18,10 @@ from .runtime import (  # noqa: F401  (Range ve diğerleri buradan da alınır)
 BUILTIN_MODULES = ("math", "random", "time", "os", "sys", "json")
 
 # Özyineleme derinliği. Python 3.12'den eskide ve PyPy'de derin çağrı C yığınını da kullanır.
-_DEPTH = 10000 if sys.implementation.name == "cpython" and sys.version_info >= (3, 12) else 3000
+if sys.implementation.name == "cpython" and sys.version_info >= (3, 12):
+    _DEPTH = 10000
+else:
+    _DEPTH = 2000 if sys.platform == "win32" else 3000
 
 
 def make_builtins(argv=()):

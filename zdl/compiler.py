@@ -201,8 +201,18 @@ class Compiler:
 
     def _at(self, result, node, kind=""):
         """Python düğümüne ZDL konumunu verir."""
+        return self._place(result, self._reserve(node, kind))
+
+    def _reserve(self, node, kind=""):
+        """Konum tablosunda yer ayırır. Kendi kod nesnesi olan düğümler (fonksiyon, lambda,
+        liste üretimi) bunu içlerinden önce yapmalıdır: PyPy, içerideki satır numarası
+        fonksiyonunkinden küçükse konumu kaybeder."""
         self.unit.positions.append((node.line or None, node.col, kind))
-        result.lineno = result.end_lineno = len(self.unit.positions) - 1
+        return len(self.unit.positions) - 1
+
+    @staticmethod
+    def _place(result, position):
+        result.lineno = result.end_lineno = position
         result.col_offset = result.end_col_offset = 0
         return result
 
@@ -324,6 +334,7 @@ class Compiler:
                       self._at(py.Expr(_call("check_free", py.Constant(name), self._thunk(
                           self._load(var, name, node)))), node)]
             value = _name(temp)
+            var.mutable = dict(_declared(node)).get(name, True)  # `var` iken `let` olabilir
         var.declared, var.deleted = True, False
         return before + [self._at(py.Assign([self._target(var)], value), node)]
 
@@ -433,12 +444,16 @@ class Compiler:
         """Fonksiyonun kurulurken değerini (veya kutusunu) alması gereken döngü değişkenleri."""
         found = {}
         for name in _mentioned(node, True):
-            var = name and self._lookup(name)
-            while var:
-                var, outer = var if isinstance(var, tuple) else (var, None)
-                if isinstance(var, Var) and var.scope.loop and var.scope.func is self.func:
-                    found[var.pyname] = var
-                var = outer
+            scope = self.scope
+            while scope is not None and scope.func is self.func:
+                var = scope.vars.get(name)
+                if var is not None:
+                    # Kutulu değişken henüz tanımlanmamış olabilir: kendini çağıran fonksiyon
+                    if scope.loop and (var.declared or var.boxed):
+                        found[var.pyname] = var
+                    if var.declared and name not in self.removable:
+                        break
+                scope = scope.parent
         return sorted(found)
 
     def _arguments(self, node, first=()):
@@ -489,6 +504,7 @@ class Compiler:
 
     def _function(self, node, name, first=(), is_init=False):
         """FnDef için ([deyimler], fonksiyon ifadesi)."""
+        position = self._reserve(node)
         identity = self._new_id()
         pyname = f"{name}#{identity}"
         captured = self._captured(node)
@@ -512,14 +528,15 @@ class Compiler:
             body.insert(0, py.Global(globals_))
         self.unit.functions[str(identity)] = (
             len(arguments.args), bool(node.defaults), bool(node.rest))
-        definition = self._at(_def(pyname, arguments, body or [py.Pass()]), node)
+        definition = self._place(_def(pyname, arguments, body or [py.Pass()]), position)
         if not captured:
             return [definition], _name(pyname)
         factory = self._temp()
         make = _def(factory, _positional(captured), [definition, py.Return(_name(pyname))])
-        return [self._at(make, node)], py.Call(_name(factory), [_name(n) for n in captured], [])
+        return [self._place(make, position)], py.Call(_name(factory), [_name(n) for n in captured], [])
 
     def _lambda(self, node):
+        position = self._reserve(node)
         captured = self._captured(node)
         saved = self._enter()
         arguments, fixes = self._arguments(node)
@@ -527,11 +544,11 @@ class Compiler:
         self.scope, self.func = saved
         for var, value in reversed(fixes):
             body = py.Call(py.Lambda(_positional([var.pyname]), body), [value], [])
-        result = self._at(py.Lambda(arguments, body), node)
+        result = self._place(py.Lambda(arguments, body), position)
         if captured:
             result = py.Call(py.Lambda(_positional(captured), result),
                              [_name(n) for n in captured], [])
-        return self._at(result, node)
+        return self._place(result, position)
 
     def _decorated(self, node, make):
         """Dekoratörler yukarıdan aşağı değerlendirilir, aşağıdan yukarı uygulanır."""
@@ -1052,6 +1069,7 @@ class Compiler:
                                 [self._expr(v) for _, v in node.entries]), node)
 
     def _comprehension(self, node, build):
+        position = self._reserve(node)
         outer = self.scope
         generators = []
         for var, iterable in node.generators:
@@ -1067,7 +1085,7 @@ class Compiler:
             generators.append(py.comprehension(target, source, [], 0))
         if node.cond is not None:
             generators[-1].ifs.append(self._expr(node.cond))
-        result = self._at(build(generators), node)
+        result = self._place(build(generators), position)
         self.scope = outer
         return result
 

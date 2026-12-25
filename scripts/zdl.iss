@@ -1,5 +1,5 @@
 ﻿; ZDL Windows kurulum programı (Inno Setup 6).
-; Derleme: önce scripts/build.py, sonra: iscc /DVersion=X.Y.Z scripts\zdl.iss
+; Derleme: önce pypy3 scripts/build_fast.py, sonra: iscc /DVersion=X.Y.Z scripts\zdl.iss
 
 [Setup]
 AppId={{7C0F5B0E-3C1D-4E0B-9B57-2D4C6A1E8F30}
@@ -21,8 +21,13 @@ OutputBaseFilename=zdl-setup
 Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
+[InstallDelete]
+; Eski sürümün dosyaları yenisine karışmasın
+Type: filesandordirs; Name: "{app}\runtime"
+Type: filesandordirs; Name: "{app}\app"
+
 [Files]
-Source: "..\dist\zdl.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\fast\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\ZDL"; Filename: "{app}\zdl.exe"

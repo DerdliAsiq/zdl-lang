@@ -15,20 +15,29 @@ işletim sisteminize uygun dosyayı indirin.
 
 Kaldırmak için: Ayarlar → Uygulamalar → ZDL.
 
-`zdl-windows-x64.exe` kurulumsuz sürümdür: çift tıklayınca doğrudan ZDL'nin etkileşimli
-ekranı açılır, PATH'e bir şey eklenmez.
+Kurulan sürüm PyPy ile gelir ve hızlıdır. `zdl-windows-x64.exe` ise kurulumsuz, küçük
+sürümdür: çift tıklayınca doğrudan ZDL'nin etkileşimli ekranı açılır, PATH'e bir şey eklenmez
+ve programlar daha yavaş çalışır.
 
 ### Linux ve macOS
 
-| Platform | Dosya |
-|----------|-------|
-| Linux (x64) | `zdl-linux-x64` |
-| macOS (Apple Silicon) | `zdl-macos-arm64` |
+| Platform | Hızlı paket (önerilen) | Tek dosya (küçük, daha yavaş) |
+|----------|------------------------|-------------------------------|
+| Linux (x64) | `zdl-fast-linux-x64.tar.gz` | `zdl-linux-x64` |
+| macOS (Apple Silicon) | `zdl-fast-macos-arm64.tar.gz` | `zdl-macos-arm64` |
 
-Dosyanın adını `zdl` yapıp PATH'teki bir klasöre koyun ve çalıştırma izni verin:
+Hızlı paketi bir klasöre açıp `zdl` dosyasına PATH'teki bir klasörden bağlantı verin:
+
+```bash
+mkdir -p ~/.local/lib/zdl ~/.local/bin
+tar xzf zdl-fast-linux-x64.tar.gz -C ~/.local/lib/zdl
+ln -sf ~/.local/lib/zdl/zdl ~/.local/bin/zdl
+```
+
+Tek dosyayı seçerseniz adını `zdl` yapıp PATH'teki bir klasöre koyun ve çalıştırma izni verin:
 `chmod +x zdl`.
 
-Python kurulumu **gerekmez**; Python çalışma zamanı paketin içindedir.
+Python kurulumu **gerekmez**; gereken her şey paketin içindedir.
 
 ```bash
 zdl --version
@@ -36,7 +45,7 @@ zdl run main.zd
 zdl main.zd          # kısa yol
 ```
 
-Paket kaynak koddan derlendiğinde `PyInstaller` kullanılır (aşağıya bakın).
+Paketlerin nasıl derlendiği aşağıda, bölüm 3'te.
 
 ## 2. Kaynak koddan (geliştirici)
 
@@ -67,6 +76,16 @@ Betik `zdl.spec` ile `dist/zdl` (Windows'ta `dist/zdl.exe`) üretir ve
 `--version` + `run examples/demo.zd` duman testlerini çalıştırır.
 Dağıtım için Windows, Linux ve macOS üzerinde ayrı ayrı derleyin ve her
 paketi kendi işletim sisteminde test edin.
+
+### Hızlı paket (PyPy)
+
+```bash
+pypy3 scripts/build_fast.py
+python benchmarks/run.py --zdl dist/fast/zdl
+```
+
+`dist/fast/` klasörünü üretir: başlatıcı, `runtime/` (PyPy) ve `app/` (ZDL). Windows'ta
+başlatıcı için `gcc` (MinGW) gerekir.
 
 ### Paketlenmiş sürümde modül ve kitabxana yolları
 

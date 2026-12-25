@@ -387,7 +387,7 @@ def make_class(name, bases, base_names, members):
     try:
         return type(name, tuple(bases) or (ZdlObject,), members)
     except TypeError as e:
-        if "MRO" in str(e) or "duplicate base" in str(e) or "resolution order" in str(e):
+        if re.search("MRO|resolution order|duplicate base|cycle among base", str(e)):
             raise ZdlRuntimeError("Cannot create a consistent method resolution order "
                                   f"for class '{name}'") from None
         raise
@@ -753,9 +753,12 @@ def _translate(e, unit, kind, direct):
                                    type_name="TypeError")
         m = _OPERANDS.search(text) if kind == "+" else None
         if m:
-            left, right = (m[1], m[2]) if m[1] else (m[3], m[4])
-            return python_error(e, hint=f"cannot add {_zdl_type(left)} and {_zdl_type(right)}; "
-                                        "try converting with str(), int() or float()")
+            # Metin Python sürümünden bağımsız olsun
+            left, right = map(_zdl_type, (m[1], m[2]) if m[1] else (m[3], m[4]))
+            return python_error(
+                TypeError(f"unsupported operand type(s) for +: '{left}' and '{right}'"),
+                hint=f"cannot add {left} and {right}; "
+                     "try converting with str(), int() or float()")
     if isinstance(e, ValueError) and "values to unpack" in text:
         return ZdlRuntimeError(f"Cannot unpack: {text}", type_name="ValueError")
     if isinstance(e, ZeroDivisionError):

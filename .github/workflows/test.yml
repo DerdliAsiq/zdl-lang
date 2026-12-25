@@ -8,7 +8,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-latest]
-        python: ["3.10", "3.14"]
+        python: ["3.10", "3.14", "pypy3.11"]
     runs-on: ${{ matrix.os }}
     env:
       PYTHONUTF8: "1"
@@ -44,6 +44,37 @@ jobs:
       - run: python scripts/build.py
       - name: Python olmadan dene
         run: PATH=/yok ./dist/zdl run examples/phase21.zd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zdl-${{ runner.os }}
+          path: dist/zdl*
+
+  # PyPy'li hızlı paket: Windows'ta kurulum programı, diğerlerinde tar.gz
+  fast:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "pypy3.11"
+      - run: python scripts/build_fast.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Hız testi ve paket
+        if: runner.os != 'Windows'
+        run: |
+          python benchmarks/run.py --zdl dist/fast/zdl --min 1.0 | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir dist/out
+          tar czf dist/out/zdl-fast.tar.gz -C dist/fast .
       - name: Windows kurulum programı
         if: runner.os == 'Windows'
         shell: pwsh
@@ -54,10 +85,12 @@ jobs:
           & $iscc /Qp "/DVersion=$version" scripts\zdl.iss
           if ($LASTEXITCODE) { exit 1 }
           ./scripts/test_setup.ps1 $version
+          mkdir dist\out
+          mv dist\zdl-setup.exe dist\out
       - uses: actions/upload-artifact@v4
         with:
-          name: zdl-${{ runner.os }}
-          path: dist/zdl*
+          name: fast-${{ runner.os }}
+          path: dist/out/*
 
   extension:
     needs: test
@@ -80,7 +113,7 @@ jobs:
   # `v1.2.3` etiketi push edilince, bütün işler geçtiyse yayınlar
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, extension]
+    needs: [build, fast, extension]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -99,7 +132,9 @@ jobs:
           mv art/zdl-Linux/zdl out/zdl-linux-x64
           mv art/zdl-macOS/zdl out/zdl-macos-arm64
           mv art/zdl-Windows/zdl.exe out/zdl-windows-x64.exe
-          mv art/zdl-Windows/zdl-setup.exe out/zdl-setup-windows-x64.exe
+          mv art/fast-Windows/zdl-setup.exe out/zdl-setup-windows-x64.exe
+          mv art/fast-Linux/zdl-fast.tar.gz out/zdl-fast-linux-x64.tar.gz
+          mv art/fast-macOS/zdl-fast.tar.gz out/zdl-fast-macos-arm64.tar.gz
           mv art/vscode-extension/*.vsix out/
           awk -v v="## [$version]" 'index($0, "## [") == 1 { on = index($0, v) == 1; next } on' CHANGELOG.md > notes.md
           test -s notes.md

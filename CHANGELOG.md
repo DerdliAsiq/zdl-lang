@@ -4,6 +4,23 @@ ZDL'nin sürüm geçmişi. Format: [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-25
+
+### Added
+- Hızlı paket: ZDL, PyPy ile birlikte gelir. Windows kurulum programı artık budur; Linux ve
+  macOS için `zdl-fast-*.tar.gz`. Hız testlerinin hepsinde Python'dan hızlıdır (`benchmarks/`)
+
+### Changed
+- ZDL artık programı Python bytecode'una derler; döngü ve fonksiyon ağırlıklı programlar 0.4.0'a
+  göre 100 kat kadar hızlıdır, normal Python ile çalışınca Python'a yakın hızdadır
+- Açılış süresi 0,12 saniyeden 0,04 saniyeye indi
+- Özyineleme sınırı yaklaşık 240'tan binlere çıktı
+- Bazı hata mesajları değişti: `'int' is not iterable` (önceden `'5' is not iterable`); konum
+  çoğunlukla deyimin başı yerine hatalı ifadeyi gösterir
+
+### Fixed
+- `import m` aynı kapsamda ikinci kez yazılırsa hata vermez
+
 ## [0.4.0] — 2026-12-25
 
 ### Added

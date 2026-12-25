@@ -808,9 +808,9 @@ class DocumentationTests(unittest.TestCase):
 
     def test_version_and_changelog(self):
         from zdl import __version__
-        self.assertEqual(__version__, "0.4.0")
+        self.assertEqual(__version__, "0.5.0")
         with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
-            self.assertIn("## [0.4.0]", f.read())
+            self.assertIn("## [0.5.0]", f.read())
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@
 
 ZeroDay Club için eğitim amaçlı geliştirilmiş, Python'dan esinlenmiş programlama dili.
 
-[![Version](https://img.shields.io/badge/version-0.4.0-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.0-blue.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-yellow.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 [![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)]()
@@ -129,8 +129,8 @@ python -m zdl               # aynı etki
 **Windows:** [Son sürümden](https://github.com/DerdliAsiq/zdl-lang/releases/latest)
 `zdl-setup-windows-x64.exe` dosyasını indirip kurun, yeni bir CMD açıp `zdl` yazın.
 
-**Linux / macOS:** aynı sayfadan uygun dosyayı indirip PATH'teki bir klasöre `zdl`
-adıyla koyun. Python gerekmez. Kaynaktan derleme ve paket
+**Linux / macOS:** aynı sayfadan `zdl-fast-*.tar.gz` dosyasını indirip
+[INSTALL.md](INSTALL.md) içindeki adımları izleyin. Python gerekmez. Kaynaktan derleme ve paket
 içi modül yolları için bkz. [INSTALL.md](INSTALL.md).
 
 ### Gereksinimler
@@ -1582,7 +1582,7 @@ zdl
 ```
 
 ```
-ZDL 0.4.0 — ZeroDay Language
+ZDL 0.5.0 — ZeroDay Language
 Etkileşimli kabuk. Çıkış için .quit veya Ctrl+D
 
 >>> let x = 5
@@ -1753,19 +1753,15 @@ print(uzanti("script.py"))    # → Python kaynak
 
 ## Mimari
 
-ZDL klasik bir **yorumlayıcı (interpreter)**dır:
+ZDL programı çalıştırmadan önce Python bytecode'una **derler**:
 
 ```
-┌─────────┐    ┌───────┐    ┌────────┐    ┌────────────┐    ┌─────────┐
-│ Source  │───▶│ Lexer │───▶│ Parser │───▶│    AST     │───▶│Evaluator│
-│ (.zd)   │    │       │    │        │    │ (nodes)    │    │         │
-└─────────┘    └───────┘    └────────┘    └────────────┘    └─────────┘
-                  │             │                                  │
-                  ▼             ▼                                  ▼
-              Token        SyntaxError                       Output
+Kaynak (.zd) ─▶ Lexer ─▶ Parser ─▶ ZDL AST ─▶ Compiler ─▶ Python bytecode ─▶ çalışma
+                                                                │
+                                         PyPy varsa sık çalışan kısımlar makine koduna çevrilir
 ```
 
-### 5 Katman
+### 6 Katman
 
 **1. Lexer** (`zdl/lexer.py`)
 
@@ -1789,17 +1785,22 @@ LetStmt(name='x', value=IntLit(42))
 
 **3. AST** (`zdl/ast_nodes.py`)
 
-Soyut sözdizimi ağacı düğümleri — `dataclass` tabanlı. Her düğüm
+Soyut sözdizimi ağacı düğümleri. Her düğüm
 `line`/`col` bilgisi taşır (hata mesajları için).
 
-**4. Evaluator** (`zdl/evaluator.py`)
+**4. Compiler** (`zdl/compiler.py`)
 
-AST'yi **çalıştırır**. Ortam (Environment) zinciri ile kapsam yönetimi,
-`Function`/`Class`/`Instance` gibi çalışma zamanı nesneleri.
+ZDL AST'sini Python AST'sine çevirir. Kapsam, gölgeleme ve `let` değişmezliği burada,
+program çalışmadan çözülür.
 
-**5. REPL** (`zdl/repl.py`)
+**5. Çalışma zamanı** (`zdl/runtime.py`, `zdl/evaluator.py`)
 
-Etkileşimli kabuk — aynı evaluator'ı persistent olarak kullanır.
+Yerleşik fonksiyonlar, hata mesajları ve modül yükleme. ZDL fonksiyonları ve sınıfları gerçek
+Python fonksiyonları ve sınıflarıdır.
+
+**6. REPL** (`zdl/repl.py`)
+
+Etkileşimli kabuk — aynı `Evaluator` nesnesini oturum boyunca kullanır.
 
 ### Dosya Yapısı
 
@@ -1811,7 +1812,9 @@ zdl-lang/
 │   ├── lexer.py            # Metin → Token
 │   ├── ast_nodes.py        # AST düğümleri
 │   ├── parser.py           # Token → AST
-│   ├── evaluator.py        # AST → Çalıştır
+│   ├── compiler.py         # AST → Python bytecode
+│   ├── evaluator.py        # Derlenmiş programı çalıştırır, modülleri yükler
+│   ├── runtime.py          # Çalışma zamanı: nesneler, yerleşikler, hata çevirisi
 │   ├── errors.py           # Hata sınıfları
 │   ├── repl.py             # Etkileşimli kabuk
 │   ├── cli.py              # Komut satırı arayüzü
@@ -1826,7 +1829,8 @@ zdl-lang/
 │   └── __main__.py         # `python -m zdl` için
 ├── examples/               # Örnek .zd dosyaları (phase2–24, tahmin.zd, utils.zd)
 ├── tests/                  # unittest regresyon paketi
-├── scripts/build.py        # PyInstaller derleme betiği
+├── benchmarks/             # ZDL ve Python hız karşılaştırması
+├── scripts/                # Paket ve kurulum programı betikleri
 ├── vscode-extension/       # VS Code uzantısı (kurulum: INSTALL.md §5)
 ├── zdl.spec                # PyInstaller tek dosya spec
 ├── main.py                 # Geriye dönük uyumluluk
@@ -1943,14 +1947,21 @@ veri hataları v0.4.0'dan beri yakalanır.
 
 ### Performans nasıl?
 
-Lexer + parser + evaluator hiyerarşik — Python'un 100-1000x yavaşı
-olabilir. Yine de küçük programlar için yeterli:
+Kurulum programındaki ZDL, PyPy sayesinde hız testlerinin hepsinde Python 3.14'ten hızlıdır.
+Linux'ta ölçülen süreler, program açılışı dahil:
 
-```zdl
-for i in 0..100000:
-    toplam += i
-# → ~1-2 saniye
-```
+| Test | ZDL | Python | Fark |
+|------|-----|--------|------|
+| Sınıf ve nesneler | 0,08 sn | 0,66 sn | 8 kat |
+| Sayı döngüsü | 0,09 sn | 0,64 sn | 7 kat |
+| Özyineleme (`fib(32)`) | 0,09 sn | 0,30 sn | 3 kat |
+| Matris çarpımı | 0,09 sn | 0,28 sn | 3 kat |
+| Metin ve sözlük | 0,22 sn | 0,64 sn | 3 kat |
+| Asal sayı eleği | 0,20 sn | 0,37 sn | 1,8 kat |
+
+Kendi bilgisayarında ölçmek için: `python benchmarks/run.py --zdl "$(command -v zdl)"`. Saniyenin
+onda birinden kısa süren programlarda Python daha çabuk açılır. Küçük `zdl.exe` ve kaynak
+koddan çalıştırma, Python ile aynı hıza yakındır.
 
 ### Windows'ta çalışır mı?
 
@@ -2002,7 +2013,11 @@ Evet! Bkz. [Katkı](#katkı).
 - ✅ Dosya I/O (`open`)
 - ✅ Daha iyi hata mesajları (kaynak satırı, işaretçi, yakın isim önerisi)
 
-### v0.4.0 (mevcut)
+### v0.5.0 (mevcut)
+
+- ✅ Python bytecode derleyicisi ve PyPy'li hızlı paket: hız testlerinde Python'dan hızlı
+
+### v0.4.0
 
 - ✅ `input()`, veri hatalarını yakalama, kendi hata sınıfların
 - ✅ Varsayılan ve isimli argümanlar, `**kwargs`, sınıflarda işleçler
@@ -2015,13 +2030,11 @@ Evet! Bkz. [Katkı](#katkı).
 - ✅ Dil sunucusu (`zdl lsp`) ve VS Code uzantısı
 - ✅ Python gerektirmeyen tek dosyalık paket
 
-### v0.5.0 (plan)
+### v0.6.0 (plan)
 
-- ⬜ Hız ve daha derin özyineleme
 - ⬜ `async` / `await`
 - ⬜ Generators (`yield`)
 - ⬜ Type hints
-- ⬜ Bytecode compilation
 - ⬜ ZDL için yerleşik test framework'ü (`tests/` altında Python `unittest` regresyon paketi mevcut)
 
 ### Uzun Vadeli
@@ -2059,7 +2072,7 @@ python main.py examples/phase6.zd
 # Yeni özellik
 # 1. AST node ekle (ast_nodes.py)
 # 2. Parser ekle (parser.py)
-# 3. Evaluator ekle (evaluator.py)
+# 3. Derleyiciye ekle (compiler.py), isim tanımlıyorsa denetleyiciye de (checker.py)
 # 4. Test dosyası ekle (examples/)
 ```
 
@@ -2096,7 +2109,7 @@ MIT Lisansı — detaylar için `LICENSE` dosyasına bakın.
 
 <div align="center">
 
-**ZDL v0.4.0** — ZeroDay Language
+**ZDL v0.5.0** — ZeroDay Language
 
 _"Python kadar okunaklı, biraz daha dürüst, biraz daha güçlü."_
 

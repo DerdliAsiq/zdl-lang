@@ -145,7 +145,7 @@ class CliCommandTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0)
         for cmd in ("run", "check", "test", "fmt", "pack", "add", "install"):
             self.assertIn(cmd, out.stdout)
-        self.assertIn("0.4.0", _cli("--version").stdout)
+        self.assertIn("0.5.0", _cli("--version").stdout)
 
     def test_run_command_and_shortcut(self):
         demo = os.path.join("..", "examples", "demo.zd") if False else os.path.join(ROOT, "examples", "demo.zd")

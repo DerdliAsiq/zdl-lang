@@ -1,0 +1,2 @@
+# test_setup.ps1: argümanlar olduğu gibi gelmeli
+print(sys.argv[1:])
