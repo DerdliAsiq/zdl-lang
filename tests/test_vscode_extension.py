@@ -9,9 +9,10 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from zdl.evaluator import BuiltinFunction, ErrorClass, Evaluator
+from zdl.evaluator import make_builtins
 from zdl.lexer import Lexer
 from zdl.parser import Parser
+from zdl.runtime import BuiltinFunction, ZdlClass
 from zdl.tokens import KEYWORDS
 
 EXT = os.path.join(ROOT, "vscode-extension")
@@ -38,8 +39,8 @@ class VsCodeExtensionTests(unittest.TestCase):
         for rule in rules:
             for group in re.findall(r"\(([A-Za-z|]+)\)", rule["match"]):
                 words.update(group.split("|"))
-        builtins = {name for name, (value, _) in Evaluator().builtin_env.values.items()
-                    if isinstance(value, (BuiltinFunction, ErrorClass))}
+        builtins = {name for name, value in make_builtins().items()
+                    if isinstance(value, (BuiltinFunction, ZdlClass))}
         self.assertEqual((set(KEYWORDS) | builtins) - words, set())
 
     def test_snippets_are_valid_zdl(self):

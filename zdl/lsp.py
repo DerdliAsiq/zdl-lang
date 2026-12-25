@@ -8,8 +8,8 @@ import traceback
 from . import __version__
 from .checker import analyze
 from .errors import ZdlSyntaxError
-from .evaluator import Module
 from .formatter import format_source
+from .runtime import Module
 from .tokens import KEYWORDS
 
 # LSP CompletionItemKind
@@ -217,18 +217,18 @@ class Server:
                 m = re.fullmatch(r"import (\w+)((?:\.\w+)*)( as \w+)?", symbols[root].detail)
                 root = m.group(1) if m else None
                 path = (m.group(2).split(".")[1:] if m and m.group(3) else []) + path
-            target = builtins.get(root, [None])[0]
+            target = builtins.get(root)
             for part in path:
-                target = target.attrs.get(part) if isinstance(target, Module) else None
+                target = target.__dict__.get(part) if isinstance(target, Module) else None
             if not isinstance(target, Module):
                 return []
             return [{"label": name, "kind": self._kind(value)}
-                    for name, value in sorted(target.attrs.items())]
+                    for name, value in sorted(target.__dict__.items())]
         items = [{"label": name, "detail": s.detail,
                   "kind": _KINDS.get(s.detail.split()[0], _VARIABLE)}
                  for name, s in symbols.items()]
         items += [{"label": name, "kind": self._kind(value)}
-                  for name, (value, _) in builtins.items() if name not in symbols]
+                  for name, value in builtins.items() if name not in symbols]
         return items + [{"label": word, "kind": _KEYWORD} for word in KEYWORDS]
 
     @staticmethod

@@ -22,11 +22,8 @@ from zdl.parser import Parser
 
 def value(expr, **kwargs):
     """ZDL ifadesinin Python değerini döner."""
-    ev = Evaluator(source=expr, **kwargs)
-    *setup, last = Parser(Lexer(expr).tokenize()).parse_program().stmts
-    for stmt in setup:
-        ev.exec_stmt(stmt, ev.global_env)
-    return ev.eval_expr(last.expr, ev.global_env)
+    ev = Evaluator(source=expr, interactive=True, **kwargs)
+    return ev.run(Parser(Lexer(expr).tokenize()).parse_program())
 
 
 class PythonParityTests(unittest.TestCase):
@@ -47,7 +44,7 @@ class PythonParityTests(unittest.TestCase):
     }
 
     def test_every_python_name_exists(self):
-        zdl = value("math").attrs
+        zdl = value("math").__dict__
         self.assertEqual({n for n in dir(math) if not n.startswith("_")} - set(zdl), set())
         functions = {n for n in dir(math) if callable(getattr(math, n)) and n[0] != "_"}
         self.assertEqual(functions - set(self.ARGS), set(), "karşılaştırma örneği eksik")
@@ -80,10 +77,10 @@ class PythonParityTests(unittest.TestCase):
     def test_same_names_on_old_python(self):
         old = {n: getattr(math, n) for n in dir(math)
                if n not in ("cbrt", "exp2", "fma", "sumprod")}
-        names = set(value("math").attrs)
+        names = set(value("math").__dict__)
         with mock.patch.object(mathlib, "math", type("OldMath", (), {
                 k: staticmethod(v) if callable(v) else v for k, v in old.items()})):
-            self.assertEqual(set(value("math").attrs), names)
+            self.assertEqual(set(value("math").__dict__), names)
             self.assertEqual(value("math.cbrt(27)"), 3.0)
 
     def test_positional_options(self):

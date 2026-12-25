@@ -5,9 +5,10 @@ from dataclasses import dataclass, field, fields
 
 from . import ast_nodes as ast
 from .errors import ZdlSyntaxError
-from .evaluator import Evaluator, _literal
+from .evaluator import make_builtins
 from .lexer import Lexer
 from .parser import Parser
+from .runtime import literal, suggest
 
 
 @dataclass(eq=False)
@@ -45,8 +46,8 @@ def _signature(node):
     for name in node.params:
         default = node.defaults.get(name)
         if default is not None:
-            literal = isinstance(default, (ast.IntLit, ast.FloatLit, ast.StrLit, ast.BoolLit))
-            name += "=" + (_literal(default.value, ()) if literal else "...")
+            known = isinstance(default, (ast.IntLit, ast.FloatLit, ast.StrLit, ast.BoolLit))
+            name += "=" + (literal(default.value) if known else "...")
         parts.append(name)
     return ", ".join(parts + [star + name for star, name in
                               (("*", node.rest), ("**", node.kwrest)) if name])
@@ -60,7 +61,7 @@ class Analysis:
         self.source = source
         self.filename = filename
         self.lines = source.split("\n")
-        self.builtins = Evaluator().builtin_env.values
+        self.builtins = make_builtins()
         self.scopes = []
         self.names = []  # [(satır, sütun, isim, Symbol | None)]; None: yerleşik
         self.errors = []
@@ -117,7 +118,7 @@ class Analysis:
         while cur is not None:
             visible.update(cur.symbols)
             cur = cur.parent
-        near = Evaluator._suggest(name, sorted(visible))
+        near = suggest(name, sorted(visible))
         error = ZdlSyntaxError(f"'{name}' is not defined", line, col,
                                hint=f"did you mean '{near}'?" if near else None)
         error.attach(self.filename, self.source)

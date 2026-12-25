@@ -3,7 +3,7 @@
 import math
 import operator
 
-from .evaluator import BuiltinFunction, Module
+from .runtime import BUILTINS, BuiltinFunction, Module
 
 # Python'daki adıyla aynen sunulanlar
 _SAME = """
@@ -320,85 +320,82 @@ def _cross(u, v):
 
 # ---------- math.calculus ----------
 
-def _calculus(ev):
-    def evaluate(fn, x):
-        y = _number(ev._call_value(fn, [x], None, None))
-        if not math.isfinite(y):
-            raise ValueError(f"function returned {y} at {x}")
-        return y
+def _evaluate(fn, x):
+    y = _number(fn(x))
+    if not math.isfinite(y):
+        raise ValueError(f"function returned {y} at {x}")
+    return y
 
-    def derivative(fn, x):
-        h = 1e-3 * max(1.0, abs(x))
-        return (8 * (evaluate(fn, x + h) - evaluate(fn, x - h))
-                - (evaluate(fn, x + 2 * h) - evaluate(fn, x - 2 * h))) / (12 * h)
 
-    def integrate(fn, a, b):
-        """Uyarlamalı Simpson."""
-        if not (math.isfinite(a) and math.isfinite(b)):
-            raise ValueError("integrate() needs finite limits")
-        if a == b:
-            return 0.0
+def _derivative(fn, x):
+    h = 1e-3 * max(1.0, abs(x))
+    return (8 * (_evaluate(fn, x + h) - _evaluate(fn, x - h))
+            - (_evaluate(fn, x + 2 * h) - _evaluate(fn, x - 2 * h))) / (12 * h)
 
-        def panel(a, fa, b, fb):
-            m = (a + b) / 2
-            fm = evaluate(fn, m)
-            return a, fa, m, fm, b, fb, (b - a) / 6 * (fa + 4 * fm + fb)
 
-        # Eşit olmayan başlangıç parçaları: periyodik fonksiyonun hep sıfırına denk gelmesin
-        points = [a + (b - a) * t for t in (0, 0.11, 0.23, 0.37, 0.5, 0.61, 0.74, 0.88)] + [b]
-        values = [evaluate(fn, x) for x in points]
-        pending = [panel(*points_) for points_ in
-                   zip(points, values, points[1:], values[1:])]
-        tolerance = 1e-10 * max(1.0, math.fsum(abs(p[-1]) for p in pending)) / abs(b - a)
-        parts, count = [], 0
-        while pending:
-            count += 1
-            if count > 100000:
-                raise ValueError("integrate() did not converge")
-            a, fa, m, fm, b, fb, whole = pending.pop()
-            left, right = panel(a, fa, m, fm), panel(m, fm, b, fb)
-            error = left[-1] + right[-1] - whole
-            if abs(error) <= 15 * tolerance * abs(b - a) or left[2] in (a, m):
-                parts.append(left[-1] + right[-1] + error / 15)
-            else:
-                pending += [left, right]
-        return math.fsum(parts)
+def _integrate(fn, a, b):
+    """Uyarlamalı Simpson."""
+    if not (math.isfinite(a) and math.isfinite(b)):
+        raise ValueError("integrate() needs finite limits")
+    if a == b:
+        return 0.0
 
-    def root(fn, a, b):
-        """[a, b] içinde işaret değiştiren fonksiyonun kökü (ikiye bölme)."""
-        a, b = float(a), float(b)
-        fa, fb = evaluate(fn, a), evaluate(fn, b)
-        if fa == 0:
-            return a
-        if fb == 0:
-            return b
-        if (fa > 0) == (fb > 0):
-            raise ValueError("root() needs opposite signs at the two ends")
-        while True:
-            m = a / 2 + b / 2
-            if m in (a, b):
-                return a if abs(fa) < abs(fb) else b
-            fm = evaluate(fn, m)
-            if fm == 0:
-                return m
-            if (fm > 0) == (fa > 0):
-                a, fa = m, fm
-            else:
-                b, fb = m, fm
+    def panel(a, fa, b, fb):
+        m = (a + b) / 2
+        fm = _evaluate(fn, m)
+        return a, fa, m, fm, b, fb, (b - a) / 6 * (fa + 4 * fm + fb)
 
-    return {"derivative": derivative, "integrate": integrate, "root": root}
+    # Eşit olmayan başlangıç parçaları: periyodik fonksiyonun hep sıfırına denk gelmesin
+    points = [a + (b - a) * t for t in (0, 0.11, 0.23, 0.37, 0.5, 0.61, 0.74, 0.88)] + [b]
+    values = [_evaluate(fn, x) for x in points]
+    pending = [panel(*points_) for points_ in
+               zip(points, values, points[1:], values[1:])]
+    tolerance = 1e-10 * max(1.0, math.fsum(abs(p[-1]) for p in pending)) / abs(b - a)
+    parts, count = [], 0
+    while pending:
+        count += 1
+        if count > 100000:
+            raise ValueError("integrate() did not converge")
+        a, fa, m, fm, b, fb, whole = pending.pop()
+        left, right = panel(a, fa, m, fm), panel(m, fm, b, fb)
+        error = left[-1] + right[-1] - whole
+        if abs(error) <= 15 * tolerance * abs(b - a) or left[2] in (a, m):
+            parts.append(left[-1] + right[-1] + error / 15)
+        else:
+            pending += [left, right]
+    return math.fsum(parts)
+
+
+def _root(fn, a, b):
+    """[a, b] içinde işaret değiştiren fonksiyonun kökü (ikiye bölme)."""
+    a, b = float(a), float(b)
+    fa, fb = _evaluate(fn, a), _evaluate(fn, b)
+    if fa == 0:
+        return a
+    if fb == 0:
+        return b
+    if (fa > 0) == (fb > 0):
+        raise ValueError("root() needs opposite signs at the two ends")
+    while True:
+        m = a / 2 + b / 2
+        if m in (a, b):
+            return a if abs(fa) < abs(fb) else b
+        fm = _evaluate(fn, m)
+        if fm == 0:
+            return m
+        if (fm > 0) == (fa > 0):
+            a, fa = m, fm
+        else:
+            b, fb = m, fm
 
 
 # ---------- kurulum ----------
 
 def _module(name, functions):
-    module = Module(name)
-    for key, fn in functions.items():
-        module.attrs[key] = BuiltinFunction(key, lambda args, fn=fn, **named: fn(*args, **named))
-    return module
+    return Module(name, {key: BuiltinFunction(key, fn) for key, fn in functions.items()})
 
 
-def install(ev):
+def _math_module():
     functions = {name: getattr(math, name) for name in _SAME}
     for name, fallback in (("exp2", _exp2), ("fma", _fma), ("sumprod", _sumprod)):
         functions[name] = getattr(math, name, fallback)
@@ -414,10 +411,10 @@ def install(ev):
     })
     module = _module("math", functions)
     for name in ("min", "max"):
-        module.attrs[name] = ev.builtin_env.values[name][0]
-    module.attrs["isclose"].named = ("rel_tol", "abs_tol")
-    module.attrs["prod"].named = ("start",)
-    module.attrs.update({
+        module.__dict__[name] = BUILTINS[name]
+    module.isclose.named = ("rel_tol", "abs_tol")
+    module.prod.named = ("start",)
+    module.__dict__.update({
         "pi": math.pi, "e": math.e, "tau": math.tau, "inf": math.inf, "nan": math.nan,
         "phi": (1 + math.sqrt(5)) / 2,
         "stats": _module("math.stats", {
@@ -428,6 +425,10 @@ def install(ev):
             "identity": _identity, "transpose": _transpose, "add": _matrix_add,
             "mul": _matrix_mul, "det": _det, "inverse": _inverse, "solve": _solve,
             "dot": functions["sumprod"], "cross": _cross}),
-        "calculus": _module("math.calculus", _calculus(ev)),
+        "calculus": _module("math.calculus", {
+            "derivative": _derivative, "integrate": _integrate, "root": _root}),
     })
-    ev.builtin_env.define("math", module, False)
+    return module
+
+
+MATH = _math_module()

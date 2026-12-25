@@ -3,7 +3,8 @@ import sys
 from . import __version__
 from .lexer import Lexer
 from .parser import Parser
-from .evaluator import Evaluator, Module
+from .evaluator import Evaluator
+from .runtime import Module, to_string
 from .errors import ZdlError, ZdlThrowable
 
 
@@ -19,7 +20,7 @@ ZDL REPL — komutlar:
 
 class Repl:
     def __init__(self):
-        self.ev = Evaluator()
+        self.ev = Evaluator(interactive=True)
         self.buffer = []
 
     def run(self):
@@ -75,7 +76,7 @@ class Repl:
             self._show_vars()
             return False
         if cmd == ".reset":
-            self.ev = Evaluator()
+            self.ev = Evaluator(interactive=True)
             self.buffer = []
             print("değerlendirici sıfırlandı")
             return False
@@ -87,19 +88,14 @@ class Repl:
         return False
 
     def _show_vars(self):
-        env = self.ev.global_env
-        user_vars = []
-        for name in sorted(env.values):
-            value, mutable = env.values[name]
-            if isinstance(value, Module):
-                continue
-            user_vars.append((name, value, mutable))
-        if not user_vars:
+        values = {name: value for name, value in self.ev.exports().items()
+                  if not isinstance(value, Module)}
+        if not values:
             print("(tanımlı değişken yok)")
             return
-        for name, value, mutable in user_vars:
-            kind = "var" if mutable else "let"
-            print(f"  {kind} {name} = {self.ev._to_string(value)}")
+        for name in sorted(values):
+            kind = "var" if self.ev.scope.vars[name].mutable else "let"
+            print(f"  {kind} {name} = {to_string(values[name])}")
 
     def _is_complete(self):
         source = "\n".join(self.buffer)
@@ -125,15 +121,11 @@ class Repl:
         if not program.stmts:
             return
 
+        self.ev.source = source
         try:
-            for i, stmt in enumerate(program.stmts):
-                is_last = (i == len(program.stmts) - 1)
-                if is_last and stmt.__class__.__name__ == "ExprStmt":
-                    value = self.ev.eval_expr(stmt.expr, self.ev.global_env)
-                    if value is not None:
-                        print(self.ev._to_string(value))
-                else:
-                    self.ev.exec_stmt(stmt, self.ev.global_env)
+            value = self.ev.run(program)
+            if value is not None:
+                print(to_string(value))
         except KeyboardInterrupt:
             print("\nKeyboardInterrupt", file=sys.stderr)
         except ZdlThrowable as e:
